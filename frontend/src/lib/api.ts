@@ -2,7 +2,9 @@
  * Calls to the Folio backend (FastAPI, under /api; Vite forwards them).
  *
  * Every call except login sends the user's token in the Authorization
- * header. An error answer becomes an ApiError that carries the HTTP status.
+ * header. An error answer becomes an ApiError that carries the HTTP status;
+ * no answer at all (fetch() itself failed: the Vite web server is stopped,
+ * or the network is down) becomes a NetworkError.
  * A 401 (token expired, or user deleted) is also reported to the listener
  * that App.tsx registers, which signs out the account of that token: one
  * place handles it, whichever page made the call.
@@ -16,6 +18,27 @@ export class ApiError extends Error {
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
+  }
+}
+
+/** fetch() itself failed: no HTTP answer at all. Through Vite, a stopped backend still answers (HTTP 500). */
+export class NetworkError extends Error {
+  constructor() {
+    super("The web server cannot be reached. Check that npm run dev is still running, then try again.");
+  }
+}
+
+/**
+ * fetch(), with its own failure turned into a NetworkError. Only that case:
+ * fetch() rejects with a TypeError when no answer comes; a cancelled call (an
+ * AbortError) is passed on unchanged.
+ */
+export async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (error instanceof TypeError) throw new NetworkError();
+    throw error;
   }
 }
 
@@ -33,9 +56,8 @@ export async function errorMessage(response: Response): Promise<string> {
 
 /** A readable message for any error of a call. */
 export function describeError(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof TypeError) return "The server does not answer."; // fetch() itself failed
-  return String(error);
+  if (error instanceof ApiError || error instanceof NetworkError) return error.message;
+  return String(error); // anything else keeps its name ("TypeError: ..."): a bug here, not a server problem
 }
 
 let unauthorizedListener: ((token: string) => void) | null = null;
@@ -55,7 +77,7 @@ async function call(path: string, token: string | null, init: RequestInit = {}):
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(`/api${path}`, { ...init, headers });
+  const response = await send(`/api${path}`, { ...init, headers });
   await checkResponse(response, token);
   return response;
 }

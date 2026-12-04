@@ -1,9 +1,10 @@
 /**
  * Tests of the SSE reader: events cut at empty lines, an event split across
  * two network pieces, and the stream read end to end from a fake fetch().
+ * Also which failures are reported as "the web server cannot be reached".
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, setUnauthorizedListener } from "./api";
+import { ApiError, describeError, NetworkError, setUnauthorizedListener } from "./api";
 import { parseEvents, streamAnswer, type AskEvent } from "./sse";
 
 const sse = (event: string, data: object) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -76,5 +77,43 @@ describe("streamAnswer", () => {
     expect(error.status).toBe(401);
     expect(error.message).toBe("invalid or expired token");
     expect(refused).toEqual(["OLD"]);
+  });
+
+  it("reports a network error only when fetch() itself fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    const error = await streamAnswer("q", null, "T", () => {}, new AbortController().signal).catch((e) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(describeError(error)).toBe(
+      "The web server cannot be reached. Check that npm run dev is still running, then try again.",
+    );
+    // Any other TypeError is a bug of ours: it keeps its own message.
+    expect(describeError(new TypeError("Cannot read properties of undefined"))).toBe(
+      "TypeError: Cannot read properties of undefined",
+    );
+  });
+
+  it("passes a cancelled call on unchanged", async () => {
+    const abort = new DOMException("The operation was aborted.", "AbortError");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(abort)));
+    const error = await streamAnswer("q", null, "T", () => {}, new AbortController().signal).catch((e) => e);
+    expect(error).toBe(abort);
+  });
+
+  it("says the connection closed when the stream breaks after the answer started", async () => {
+    let reads = 0; // first read: the chat event; second read: the connection breaks
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (reads++ === 0) controller.enqueue(new TextEncoder().encode(sse("chat", { id: 1, title: "q" })));
+        else controller.error(new TypeError("network error"));
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 200 })));
+    const events: AskEvent[] = [];
+    const error = await streamAnswer("q", null, "T", (e) => events.push(e), new AbortController().signal).catch(
+      (e) => e,
+    );
+    expect(events.map((e) => e.event)).toEqual(["chat"]);
+    expect(error).not.toBeInstanceOf(NetworkError);
+    expect(error.message).toBe("The connection closed before the answer was complete.");
   });
 });

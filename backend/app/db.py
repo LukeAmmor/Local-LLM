@@ -266,6 +266,23 @@ def chat_turns(session: Session, chat_id: int) -> list[ChatTurn]:
     return list(session.exec(select(ChatTurn).where(ChatTurn.chat_id == chat_id).order_by(col(ChatTurn.id))))
 
 
+def chat_topic(session: Session, chat: Chat) -> str | None:
+    """The conversation's topic for the follow-up rewrite: the chat's first question.
+
+    A chat continued from a locked one takes the first question of the chat it
+    all started from (its continued_from chain, always older chats of the same
+    user). If that chat was deleted, the oldest first question still there is used.
+    """
+    topic = None
+    current: Chat | None = chat
+    while current is not None:
+        first = session.exec(select(ChatTurn).where(ChatTurn.chat_id == current.id).order_by(col(ChatTurn.id))).first()
+        if first is not None:
+            topic = first.question
+        current = session.get(Chat, current.continued_from) if current.continued_from else None
+    return topic
+
+
 def delete_chat(session: Session, chat: Chat) -> None:
     """Delete a chat and its turns (its audit rows stay: the audit trail never changes)."""
     for turn in chat_turns(session, chat.id):

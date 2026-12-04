@@ -194,8 +194,14 @@ function AuditDetail({ entry }: { entry: AuditEntry }) {
           <>
             <dt className="text-muted-foreground">LLM tokens</dt>
             <dd className="font-mono">
-              {entry.prompt_tokens} read · {entry.answer_tokens} written
-              {entry.rewrite_prompt_tokens !== null && ` · rewrite read ${entry.rewrite_prompt_tokens}`}
+              {/* each count stays on one line: the line may break only between them */}
+              <span className="whitespace-nowrap">{entry.prompt_tokens} read</span> ·{" "}
+              <span className="whitespace-nowrap">{entry.answer_tokens} written</span>
+              {entry.rewrite_prompt_tokens !== null && (
+                <>
+                  {" "}· <span className="whitespace-nowrap">rewrite read {entry.rewrite_prompt_tokens}</span>
+                </>
+              )}
             </dd>
           </>
         )}

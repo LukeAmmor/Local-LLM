@@ -4,7 +4,8 @@
  *   searching  "Searching HR · Public" (retrieval and reranking, no text yet)
  *   writing    the streamed text with a caret, grey citation chips
  *   done       the checked answer with clickable chips, the source cards
- *              and a muted line ("3.8 s · 2 sources"),
+ *              and a muted line ("3.8 s · 2 sources"); an answer that cites
+ *              no passage says so ("This answer cites no document"),
  *              or, for "I don't know", a distinct dashed card
  *   error      the error message
  */
@@ -64,6 +65,9 @@ export function ThreadEntry({ entry, number, groups, documents, openNumber, onOp
                 if (source) onOpen(source);
               }}
             />
+            {entry.sources.length === 0 && (
+              <p className="mt-4 text-[13px] text-muted-foreground">This answer cites no document.</p>
+            )}
             {entry.sources.length > 0 && (
               <div className="mt-6 grid gap-2 sm:grid-cols-2">
                 {entry.sources.map((source, i) => (
@@ -82,7 +86,7 @@ export function ThreadEntry({ entry, number, groups, documents, openNumber, onOp
         )}
         {done && entry.seconds !== null && (
           <p className="mt-4 font-mono text-[11px] text-muted-foreground">
-            {formatSeconds(entry.seconds)} · {entry.answered ? plural(entry.sources.length, "source") : "no source"}
+            {formatSeconds(entry.seconds)} · {entry.sources.length > 0 ? plural(entry.sources.length, "source") : "no source"}
             {entry.invalidCitations.length > 0 &&
               ` · ${plural(entry.invalidCitations.length, "invalid citation")} removed (${entry.invalidCitations.map((n) => `[${n}]`).join(" ")})`}
           </p>

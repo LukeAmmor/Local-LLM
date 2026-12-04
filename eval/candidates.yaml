@@ -1,0 +1,77 @@
+# Candidate questions for the Phase 5 test set, found during the Phase 4 checks.
+#
+# Not the test set yet: Phase 5 decides its format, metrics and final list.
+# Each candidate is a SINGLE-TURN question (the Phase 5 evaluation is
+# single-turn), with who asks it, the answer expected from the document text,
+# where that text is (pages as the app cites them), and what went wrong when
+# it was found. The quotes are copied from the PDF (PyMuPDF text of the page).
+
+- id: ilo-complaint-recipient
+  question: "À qui dois-je adresser une plainte écrite pour harcèlement sexuel ?"
+  groups: [hr]  # hr.officer: hr + public
+  language: fr  # French question, English document: cross-lingual
+  expected_answer: >
+    Au Département du développement des ressources humaines (HRD) : pour
+    engager la procédure formelle, la personne lui adresse une demande écrite
+    dans les six mois qui suivent le comportement en cause. L'adresse
+    SHCOORD@ilo.org ne sert qu'à une étape plus tardive : soumettre la plainte
+    à l'enquête indépendante.
+  source:
+    doc_id: ilo-harassment-policy-en
+    pages: [3]  # chunk ilo-harassment-policy-en:5 (pp. 3-4)
+    quote: >
+      3. In order to initiate a formal grievance procedure, the individual
+      shall make a written application to the Human Resources Development
+      Department (HRD) within 6 months of the occurrence of the behaviour which
+      gave rise to the grievance.
+  found: >
+    2026-12-04, Phase 4 screenshot check, audit entry 13: the follow-up
+    "Et à qui dois-je l'adresser ?" was rewritten to this question.
+  wrong_answer_seen: "Vous devez adresser la plainte écrite pour harcèlement sexuel à l'adresse email SHCOORD@ilo.org [5]."
+  diagnosis: >
+    Retrieval: the HRD chunk (ilo-harassment-policy-en:5) ranked 6th after
+    reranking (0.01724, 5th was 0.01744), so it was not among the 5 passages
+    given to the LLM; the email chunk (:6, p. 4) was. All rerank scores of
+    this French question against the English policy were about 0.02 (see the
+    decisions log on low cross-lingual rerank scores).
+
+- id: ilo-complaint-deadlines-after-filing
+  question: "Que se passe-t-il après le dépôt d'une plainte écrite pour harcèlement sexuel, et dans quels délais ?"
+  groups: [hr]
+  language: fr
+  expected_answer: >
+    Le HRD examine la plainte dans un délai d'un mois et informe la personne
+    des mesures qu'il envisage (par exemple une enquête et des mesures
+    provisoires). Si la personne n'est pas satisfaite de ces mesures, ou si
+    aucune proposition ne lui est notifiée dans ce mois, la plainte est
+    soumise à une enquête indépendante dans un délai d'un mois à compter de la
+    proposition du HRD (ou de la fin du mois laissé au HRD), à l'adresse
+    SHCOORD@ilo.org. Ce délai d'un mois ne part pas de la fin des six mois :
+    les six mois sont le délai pour déposer la plainte.
+  source:
+    doc_id: ilo-harassment-policy-en
+    pages: [3, 4]  # paragraphs 4 and 5 on p. 3, the email line on p. 4; chunk :5 (pp. 3-4)
+    quote: >
+      4. HRD shall review the matter within one month and notify the
+      individual of the measures it intends to apply, which may include
+      referring the matter for investigation and interim measures.
+      5. If the individual is not satisfied with the measures proposed by HRD
+      or no proposal is notified to the individual within the one month
+      period, the individual grievance shall be submitted to independent
+      investigation within one month of the communication of a proposal by HRD
+      or the expiry of the time allowed for that communication.
+      The contact email address for submitting the grievance for investigation
+      is SHCOORD@ilo.org
+  found: >
+    2026-12-04, Phase 4 screenshot check, audit entry 14: the follow-up
+    "et apres les 6 mois ?" (rewritten "Et après les 6 mois ?").
+  wrong_answer_seen: >
+    "Après les 6 mois, le demandeur peut soumettre sa plainte à une enquête
+    indépendante dans un délai d'un mois à partir de la communication d'une
+    proposition par le HRD ou de l'expiration du délai permettant cette
+    communication [1]."
+  diagnosis: >
+    Generation: the right chunk (:5) ranked 1st and was cited, but the LLM
+    tied the one-month rule to the end of the six months. The follow-up was
+    also vague ("after the 6 months" has no subject), which the rewrite fix
+    of 2026-12-04 addresses; this single-turn question tests the reading.

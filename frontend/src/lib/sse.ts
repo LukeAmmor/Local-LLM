@@ -11,7 +11,7 @@
  *   done       {answer, sources, chat...}  once, at the end
  *   error      {message, audit_id}  the answer failed
  */
-import { ApiError, checkResponse } from "./api";
+import { ApiError, checkResponse, send } from "./api";
 import type { DoneData } from "./types";
 
 export type AskEvent =
@@ -46,7 +46,7 @@ export async function streamAnswer(
   onEvent: (event: AskEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch("/api/ask", {
+  const response = await send("/api/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({ question, chat_id: chatId }),
@@ -59,7 +59,14 @@ export async function streamAnswer(
   const decoder = new TextDecoder();
   let buffer = "";
   for (;;) {
-    const { done, value } = await reader.read();
+    let piece: ReadableStreamReadResult<Uint8Array>;
+    try {
+      piece = await reader.read();
+    } catch (error) {
+      if (signal.aborted) throw error; // cancelled on purpose (sign-out, chat deleted)
+      throw new Error("The connection closed before the answer was complete.");
+    }
+    const { done, value } = piece;
     if (done) break;
     buffer += decoder.decode(value, { stream: true }); // stream: a letter split between two pieces stays whole
     const { events, rest } = parseEvents(buffer);

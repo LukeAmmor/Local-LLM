@@ -1,5 +1,5 @@
-"""Tests for app.memory: chat titles, the history the rewrite reads, the token estimate,
-the clean-up of the rewritten question and the list of cited documents.
+"""Tests for app.memory: chat titles, the history and topic the rewrite reads, the token
+estimate, the clean-up of the rewritten question and the list of cited documents.
 
 No LLM is called: these are the plain-code parts of the chat memory (the
 LLM calls are tested through the API in test_api.py, with a fake LLM).
@@ -8,7 +8,7 @@ LLM calls are tested through the API in test_api.py, with a fake LLM).
 from types import SimpleNamespace
 
 from app.memory import (chat_language, chat_title, cited_documents, clean_rewrite, estimate_tokens, history_text,
-                        memory_used, strip_citations)
+                        memory_used, page_list, rewrite_messages, strip_citations)
 
 
 def turn(question: str, answer: str | None, status: str = "ok", language: str = "en", sources=()) -> SimpleNamespace:
@@ -60,13 +60,40 @@ def test_clean_rewrite_keeps_only_the_question():
     assert clean_rewrite('"Who receives it?"\nThis rewrite replaces "it".', 1000) == "Who receives it?"
     assert clean_rewrite("   \n ", 1000) is None
     assert clean_rewrite("x" * 1001, 1000) is None  # an answer, not a question
+    # The label of the prompt's examples, when the model copies it.
+    assert clean_rewrite("Rewritten question: Who reviews a report?", 1000) == "Who reviews a report?"
+    assert clean_rewrite("Rewritten: Who reviews a report?", 1000) == "Who reviews a report?"
+
+
+def test_rewrite_prompt_gives_the_topic_then_the_conversation():
+    system, user = rewrite_messages("User: Q1?\nAssistant: A.", "et après ?", "Dans quel délai ?")
+    assert "Write it in French." in system["content"] and "Example 1" in system["content"]
+    assert user["content"] == ("Topic of the conversation (its first question): Dans quel délai ?\n\n"
+                               "Conversation:\n\nUser: Q1?\nAssistant: A.\n\nLast question: et après ?")
+    _, no_topic = rewrite_messages("User: Q1?\nAssistant: A.", "and then?", None)
+    assert no_topic["content"].startswith("Conversation:")
+
+
+def test_page_list_merges_and_sorts_the_pages():
+    assert page_list({4}) == "p. 4"
+    assert page_list({3, 4}) == "pp. 3-4"
+    assert page_list({28, 29, 13, 30, 1, 14, 2, 33, 34}) == "pp. 1-2, 13-14, 28-30, 33-34"
+    assert page_list({4, 7}) == "pp. 4, 7"
 
 
 def test_cited_documents_merge_the_places_of_each_document():
     docx = {"title": "Règlement", "page_start": None, "page_end": None, "section": "Plan de passation"}
-    page_3 = {**PDF_SOURCE, "page_start": 3, "page_end": 3}
-    turns = [turn("Q1?", "A.", sources=[PDF_SOURCE, docx]), turn("Q2?", "B.", sources=[PDF_SOURCE, page_3])]
-    assert cited_documents(turns) == ["ILO Circular 543 (pp. 3-4; p. 3)", "Règlement (section: Plan de passation)"]
+    page_4 = {**PDF_SOURCE, "page_start": 4, "page_end": 4}
+    turns = [turn("Q1?", "A.", sources=[PDF_SOURCE, docx]), turn("Q2?", "B.", sources=[PDF_SOURCE, page_4, docx])]
+    assert cited_documents(turns) == ["ILO Circular 543 (pp. 3-4)", "Règlement (section: Plan de passation)"]
+
+
+def test_cited_documents_sort_the_pages_cited_in_any_order():
+    """The case of the screenshot check: pages cited out of order and overlapping, over several answers."""
+    guide = {"title": "Guide anti-corruption", "section": "S"}
+    cited = [(28, 29), (29, 30), (13, 14), (1, 2), (33, 34)]
+    turns = [turn(f"Q{i}?", "A.", sources=[{**guide, "page_start": a, "page_end": b}]) for i, (a, b) in enumerate(cited)]
+    assert cited_documents(turns) == ["Guide anti-corruption (pp. 1-2, 13-14, 28-30, 33-34)"]
 
 
 def test_chat_language_is_the_most_frequent_one():

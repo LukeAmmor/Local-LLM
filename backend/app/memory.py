@@ -14,6 +14,14 @@ What and why:
   the citation markers are removed from the old answers: their [n] pointed
   to passages that are not in the next prompt.
 
+  The rewrite also gets the conversation's topic: the chat's first question
+  (for a chat continued from a locked one, the first question of the chat it
+  all started from: app.db.chat_topic). Measured on the real stack: without
+  it, qwen3 copied short follow-ups like "et après les 6 mois ?" unchanged,
+  and the search drifted to another document. The prompt has one French and
+  one English example for the same reason: a small model follows examples
+  better than rules.
+
 Memory limit: the history goes into the rewrite prompt, and the LLM context
 is llm_num_ctx (4096) tokens. Python has no qwen3 tokenizer here, so the size
 is ESTIMATED: characters / chat_chars_per_token (3.0 overestimates prose on
@@ -35,14 +43,26 @@ from app.config import Settings
 from app.generation import CITATION, LANGUAGE_NAMES, LLMReply, chat_stream, location
 from app.langdetect import detect_language
 
-REWRITE_PROMPT = """You rewrite the last question of a conversation so that it can be understood without the conversation. The rewritten question is used to search internal documents.
+REWRITE_PROMPT = """You rewrite the last message of a conversation so that it can be understood without the conversation. The result is used to search internal documents.
 
 Rules:
-1. Replace the words that refer to the conversation ("it", "they", "this procedure", "and for managers?") with what they refer to.
-2. {language_rule}
-3. Do not answer the question and do not add facts.
-4. If the question is already clear on its own, copy it unchanged.
-5. Reply with the rewritten question only, on one line."""
+1. If the last message does not name its subject, add the subject of the conversation: the topic given, or what the previous questions are about.
+2. Replace the words that refer to the conversation ("it", "they", "this procedure", "and for managers?") with what they refer to.
+3. If the last message already names its subject, copy it unchanged.
+4. If the last message is not a question (thanks, a greeting, "another question"), copy it unchanged. Never repeat an earlier question of the conversation instead.
+5. Do not answer the question and do not add facts.
+6. {language_rule}
+7. Reply with the rewritten question only, on one line.
+
+Example 1
+Topic: Combien de jours de congé annuel ai-je par an ?
+Last question: et à temps partiel ?
+Rewritten question: Combien de jours de congé annuel a-t-on par an à temps partiel ?
+
+Example 2
+Topic: How do I report a conflict of interest?
+Last question: who reviews it?
+Rewritten question: Who reviews a conflict of interest report?"""
 
 SUMMARY_PROMPT = """You summarize a conversation between an employee and an assistant that answers from internal documents. The summary is the starting context of a new conversation.
 
@@ -56,7 +76,8 @@ CITED_LABEL = {"en": "Documents cited", "fr": "Documents cités"}
 
 # What a small model sometimes writes before the rewritten question.
 REWRITE_PREFIX = re.compile(
-    r"^(?:(?:standalone|rewritten|reformulated|last)\s+)?question(?:\s+(?:reformulée|autonome))?\s*:\s*", re.IGNORECASE)
+    r"^(?:rewritten|(?:(?:standalone|rewritten|reformulated|last)\s+)?question(?:\s+(?:reformulée|autonome))?)\s*:\s*",
+    re.IGNORECASE)
 QUOTES = "\"'«»“”‘’   "
 
 
@@ -115,10 +136,12 @@ def complete(s: Settings, messages: list[dict], num_predict: int) -> LLMReply:
 
 # --- The follow-up rewrite ---
 
-def rewrite_messages(history: str, question: str) -> list[dict]:
+def rewrite_messages(history: str, question: str, topic: str | None) -> list[dict]:
     system = REWRITE_PROMPT.format(language_rule=language_rule(detect_language(question), "it"))
-    return [{"role": "system", "content": system},
-            {"role": "user", "content": f"Conversation:\n\n{history}\n\nLast question: {question}"}]
+    user = f"Conversation:\n\n{history}\n\nLast question: {question}"
+    if topic:
+        user = f"Topic of the conversation (its first question): {topic}\n\n{user}"
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def clean_rewrite(text: str, max_chars: int) -> str | None:
@@ -135,9 +158,9 @@ def clean_rewrite(text: str, max_chars: int) -> str | None:
     return line if line and len(line) <= max_chars else None
 
 
-def rewrite_question(s: Settings, history: str, question: str) -> tuple[str | None, LLMReply]:
+def rewrite_question(s: Settings, history: str, question: str, topic: str | None) -> tuple[str | None, LLMReply]:
     """Rewrite a follow-up into a standalone question: (rewritten question or None, the LLM's reply)."""
-    reply = complete(s, rewrite_messages(history, question), s.rewrite_num_predict)
+    reply = complete(s, rewrite_messages(history, question, topic), s.rewrite_num_predict)
     return clean_rewrite(reply.text, s.question_max_chars), reply
 
 
@@ -149,20 +172,42 @@ def chat_language(turns: list) -> str:
     return languages.most_common(1)[0][0] if languages else "en"
 
 
+def page_list(pages: set[int]) -> str:
+    """Pages as a citation: {4} -> "p. 4"; {1, 2, 13, 14, 28, 29, 30} -> "pp. 1-2, 13-14, 28-30"."""
+    runs: list[list[int]] = []  # consecutive pages, as [first, last]
+    for page in sorted(pages):
+        if runs and page == runs[-1][1] + 1:
+            runs[-1][1] = page
+        else:
+            runs.append([page, page])
+    if len(runs) == 1 and runs[0][0] == runs[0][1]:
+        return f"p. {runs[0][0]}"
+    return "pp. " + ", ".join(f"{first}-{last}" if first != last else f"{first}" for first, last in runs)
+
+
 def cited_documents(turns: list) -> list[str]:
-    """The documents the chat's answers cite, each with its pages or sections: "Title (p. 3; pp. 5-6)".
+    """The documents the chat's answers cite, in the order first cited: "Title (pp. 1-2, 28-30)".
 
     Written by code, not by the LLM: a list of titles and pages is exactly the
-    kind of detail a small model may change.
+    kind of detail a small model may change. A PDF's cited pages are merged
+    and sorted ("pp. 3-4" and "p. 4" give "pp. 3-4"). A DOCX has no pages: its
+    cited sections are listed instead, in the order first cited.
     """
-    places: dict[str, list[str]] = {}
+    pages: dict[str, set[int]] = {}  # PDF title -> cited pages
+    places: dict[str, list[str]] = {}  # every title, in the order first cited -> DOCX sections
     for turn in turns:
         for source in turn.sources:
-            where = location(source)  # "p. 3", "pp. 3-4", or "section: ..." for a DOCX
-            seen = places.setdefault(source["title"], [])
-            if where and where not in seen:
-                seen.append(where)
-    return [f"{title} ({'; '.join(seen)})" if seen else title for title, seen in places.items()]
+            title, start = source["title"], source.get("page_start")
+            sections = places.setdefault(title, [])
+            if start is not None:
+                pages.setdefault(title, set()).update(range(start, (source.get("page_end") or start) + 1))
+            elif (where := location(source)) and where not in sections:  # "section: ..."
+                sections.append(where)
+    lines = []
+    for title, sections in places.items():
+        where = ([page_list(pages[title])] if title in pages else []) + sections
+        lines.append(f"{title} ({'; '.join(where)})" if where else title)
+    return lines
 
 
 def summary_messages(history: str, language: str, max_words: int) -> list[dict]:

@@ -79,7 +79,8 @@ silently swap the CUDA build for the CPU one.
   holds the accounts, the current page and the chats
 - `scripts/`: one-off environment and measurement scripts
 - `data/manifest.yaml`: list of documents; `data/raw/`: downloaded files (gitignored)
-- `eval/`, `finetune/`, `docs/`: later phases
+- `eval/candidates.yaml`: candidate questions for the Phase 5 test set (found in
+  the Phase 4 checks); the rest of `eval/` and `finetune/`: later phases
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -327,6 +328,60 @@ silently swap the CUDA build for the CPU one.
 - `components/ui/alert-dialog.tsx` (delete confirmation) is written by hand
   from the shadcn template: `shadcn add alert-dialog` installed the `cn`
   package again and asked to overwrite button.tsx (same problem as init).
+- Real-stack screenshot check (2026-12-04) and its fixes:
+  - Follow-up rewrite v2. hr.officer's chat: "Dans quel délai dois-je déposer
+    une plainte écrite pour harcèlement sexuel ?", then "Et à qui dois-je
+    l'adresser ?", "et apres les 6 mois ?", "je peut faire plainte pour une
+    autre persone ?", "pourquoi il faut faire pleinte ?", "si l'email ne
+    repond pas , a qui il faut faire plainte", "merci beaucoup", "ah oui une
+    autre question". The first prompt added the subject to 1 of the 5 real
+    follow-ups (rule "if the question is already clear, copy it" let the
+    model copy short ones), the search then drifted to the French World Bank
+    anti-corruption guide, and "ah oui une autre question" was replaced by an
+    earlier question. Now: the rewrite also gets the topic = the chat's first
+    question (`db.chat_topic`; a continued chat takes the first question of
+    the chat it all started from), the rules "add the subject when the last
+    message does not name it" and "a message that is not a question is
+    copied, never replaced by an earlier question", one French and one
+    English example. Re-run of the same 8 questions on the real stack (real
+    API code and models, reranker on CPU, a copy of the database): the
+    subject is now added in 2 of the 5 real follow-ups (was 1); the answer
+    to "à qui l'adresser" is now right (HRD, was the email), and "pourquoi",
+    "si l'email ne répond pas" and "ah oui une autre question" cite the ILO
+    policy (they cited the French World Bank anti-corruption guide). Still
+    failing: "et apres les 6 mois ?" and "pour une autre persone ?" keep no
+    subject, and the "6 mois" answer still ties the one-month rule to the
+    end of the six months; "si l'email ne repond pas" gets no subject and
+    answers "au Médiateur" (the policy names the Mediator only for informal
+    resolution, not when the email does not answer); "ah oui une autre
+    question" is still replaced by an earlier question (now the topic);
+    "merci beaucoup" became "merci beaucoup pour votre aide" (uncited
+    answer, as before). Controlled replay (the rewrite alone on the first
+    run's exact history, only the prompt changed): subject added in 2 of 5
+    (was 1), and "ah oui une autre question" was no longer replaced by an
+    earlier question (but got the subject appended). Next step, not
+    decided: an example for a message that is not a question, and a rule
+    that the rewritten question must name the subject.
+  - An answer that cites no passage ("merci beaucoup" -> "Vous êtes le
+    bienvenu !") shows a muted "This answer cites no document" and "no
+    source" (not "0 sources"). Turning it into "I don't know" waits for Phase 5.
+  - The "Documents cited" list of a summary merges and sorts each PDF's pages
+    (`memory.page_list`: "pp. 3-4; p. 4" became "pp. 3-4"; "pp. 1-2, 13-14,
+    28-30, 33-34"); DOCX sections are listed in the order first cited.
+  - "The web server cannot be reached. Check that npm run dev is still
+    running" (`NetworkError`, raised by `api.send`) only when fetch() itself
+    fails. A stream that breaks after it started says "The connection closed
+    before the answer was complete." Any other error keeps its own message
+    (before, every TypeError, bugs included, read "The server does not answer").
+  - Why the 7th example question failed: the Vite dev server (5173) had
+    stopped. No chat and no audit row existed for it (the request never
+    reached the API), and Vite's lock file was left behind, so the process
+    was ended from outside (Ctrl+C and crashes remove it). The same question
+    worked before and in a replay. Separately, a scratch Vite of the visual
+    check stayed alive 37 minutes after its background task was stopped
+    (only the shell died): after stopping a background server, check the
+    listening ports.
+  - Audit entry: each LLM token count stays on one line (whitespace-nowrap).
 - The muted line ("3.8 s · 2 sources") is measured in the browser, from sending
   the question to the done event: it includes waiting for the question lock.
 - A source is a DOCX when `page_start` is null (no extra field). PDF page images
@@ -343,38 +398,23 @@ silently swap the CUDA build for the CPU one.
   project without `--bypass-lock`).
 
 ## Reminders
-- Real-stack screenshot check of the chat redesign (student, 1920x1080, light
-  unless said). Set `RAG_CHAT_MEMORY_TOKENS=600` in .env and restart the API
-  so the lock comes after a few questions.
-  1. Login page.
-  2. hr.officer, new chat page: greeting, example cards, column centred on the window.
-  3. Example "Dans quel délai dois-je déposer une plainte écrite pour harcèlement
-     sexuel ?" -> "six mois [n]", ILO Circular 543; the chat appears at the
-     top of the sidebar, titled after the question.
-  4. Follow-up "Et à qui dois-je l'adresser ?" -> muted "Searched as ..." line,
-     cited answer, memory meter in the composer.
-  5. A citation of the follow-up opened: side panel with the page image,
-     column shifted between the sidebar and the panel.
-  6. More follow-ups until the lock: "Memory full" card, composer disabled,
-     lock icon in the sidebar.
+- Screenshot check of the chat redesign: done on the real stack on 2026-12-04
+  (items 1-6 and 10-14 fine; its findings were fixed, see the decisions log).
+  Still to check during the final demo check:
   7. "New chat with summary" clicked: spinner "Writing the summary...".
-  8. The continued chat: summary card with "Documents cités"/"Documents cited",
-     title "Continued: ..."; a follow-up that leans on the summary gets a
-     "Searched as" line.
-  9. Sidebar: the "..." menu (Rename, Delete), a renamed chat, the delete dialog.
-  10. Reload (F5): the chats come back; the locked chat is still readable and locked.
-  11. procurement.officer: own (empty) chat list; the same "délai" question ->
-      "Je ne sais pas" card.
-  12. admin -> Admin -> Audit log, the follow-up's entry: Chat No. ... follow-up,
-      "Searched as (rewritten from the chat)", LLM tokens.
-  13. hr.manager -> Audit log: hr.officer's questions only (not admin's, not
-      procurement's).
-  14. Dark mode: the locked chat.
-  15. 1366x768: a chat with the panel open (column still readable).
-  Example questions check (as admin, each in a new chat): every card of
-  `lib/departments.ts` must give a cited answer, not "I don't know": hr x2,
-  procurement x2, it-security x2, public x1. Remove the 600 setting afterwards
-  (or keep it for the demo video).
+  8. In the continued chat, a follow-up that leans on the summary ("Searched as" line).
+  9. A renamed chat and the delete dialog.
+  15. 1366x768: a chat with the panel open.
+  Also ask hr.officer's follow-ups of 2026-12-04 again in the UI (the eight
+  questions are in the decisions log, "Follow-up rewrite v2").
+  Example questions check: 6 of 7 answered on 2026-12-04; the 7th (public,
+  "collusive practice") failed only because the Vite dev server had stopped:
+  ask it once more.
+- Chat memory settings for the demo video: decide before recording. Measured
+  with RAG_CHAT_MEMORY_TOKENS=600: the first chat locked after 8 questions;
+  the continued chat started at 48% (an 832-character summary = 278
+  estimated tokens), so it would lock after about 2 questions. Lower
+  RAG_CHAT_MEMORY_TOKENS and RAG_SUMMARY_NUM_PREDICT together (no code change).
 - Before recording the demo (end of Phase 7): re-run the default VRAM
   measurement with OBS open AND recording, and check there is no paging:
   `uv run python scripts/measure_vram.py --embed-device cpu --rerank-device cuda --num-ctx 4096 --label obs-recording`
@@ -387,6 +427,18 @@ silently swap the CUDA build for the CPU one.
   removes the competing French documents. Run this test with all groups.
 - Access test (Phase 2): "Dans quel délai dois-je déposer une plainte écrite pour
   harcèlement sexuel ?" -> hr: "six mois [n]"; procurement: "Je ne sais pas...".
+- Open point (Phase 4, follow-up rewrite v2): 3 of 5 real follow-ups still
+  lose their subject and "ah oui une autre question" is still replaced by an
+  earlier question (decisions log, "Follow-up rewrite v2"). A next step is
+  proposed there, not decided.
+- Phase 5 candidate questions from the Phase 4 check: `eval/candidates.yaml`
+  (who receives a harassment complaint: HRD, not the email; the one-month
+  rules after filing), with the expected answers, pages and diagnosis.
+- Open point for Phase 5 (found in Phase 4): an answer can cite no passage
+  ("merci beaucoup" got "Vous êtes le bienvenu !"). The UI now says "This
+  answer cites no document"; whether such answers become "I don't know" is
+  decided with Phase 5 numbers (count the audit warning "the answer cites no
+  passage" first).
 - Open point for Phase 5 (found in Phase 2): a BROAD question asked by a user
   without access to the right documents can get a loosely related answer
   instead of "I don't know". Example: "Quelle est la procédure en cas de

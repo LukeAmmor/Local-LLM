@@ -430,6 +430,8 @@ def test_follow_up_is_rewritten_and_the_search_uses_the_rewritten_question(clien
     assert events[-1][1]["rewritten_question"] == rewritten
     # The rewrite read the questions and answers only: no passage text, no [n] markers.
     rewrite_prompt = memory_llm[0][1]["content"]
+    assert rewrite_prompt.startswith("Topic of the conversation (its first question): What is the deadline for a "
+                                     "complaint?\n\nConversation:")
     assert "User: What is the deadline for a complaint?\nAssistant: Answer." in rewrite_prompt
     assert "Text of" not in rewrite_prompt and "[1]" not in rewrite_prompt
     assert rewrite_prompt.endswith("Last question: And who do I send it to?")
@@ -475,9 +477,14 @@ def test_new_chat_with_summary_belongs_to_the_same_user(client, memory_llm):
     assert [c["id"] for c in client.get("/api/chats", headers=hr).json()] == [new_chat["id"], chat_id]
     assert client.get(f"/api/chats/{new_chat['id']}", headers=login(client, "admin")).status_code == 404
     # The first question of the new chat is a follow-up of the summary: it is rewritten.
+    client.app.state.settings.chat_memory_tokens = 2000  # room for two questions in the new chat
     events = ask(client, "hr.officer", "And the deadline?", chat_id=new_chat["id"])
     assert events[1][0] == "rewritten"
     assert "Summary of an earlier chat:\n- Complaints are filed" in memory_llm[-1][1]["content"]
+    # Its topic is the first question of the chat it continues, for its later questions too.
+    ask(client, "hr.officer", "And for managers?", chat_id=new_chat["id"])
+    topic = "Topic of the conversation (its first question): What is the procedure for a written complaint?"
+    assert memory_llm[-2][1]["content"].startswith(topic) and memory_llm[-1][1]["content"].startswith(topic)
 
 
 def test_a_chat_without_answer_cannot_be_summarized(client, monkeypatch):

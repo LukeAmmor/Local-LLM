@@ -36,8 +36,8 @@ read questions through the audit log, never through someone's chats.
 Chats and memory (Phase 4, app.memory): a question without chat_id starts a
 new chat, titled after the question. A follow-up (a chat that already has
 questions, or a summary) is first rewritten by the LLM into a standalone
-question from the chat's questions and answers; the search and the answer
-use it. The answer step itself stays single-turn. After each answer the chat
+question from the chat's questions and answers and its topic (the first
+question, db.chat_topic); the search and the answer use it. The answer step itself stays single-turn. After each answer the chat
 memory is measured; past chat_memory_tokens the chat locks (409 for the next
 question) and the user can continue in a new chat that starts from a summary.
 
@@ -98,8 +98,8 @@ from transformers.utils import logging as transformers_logging
 from app.auth import (DUMMY_HASH, MIN_SECRET_LENGTH, can_read_audit, create_token, effective_groups, read_token,
                       verify_password)
 from app.config import Settings, get_settings
-from app.db import (AuditEntry, Chat, ChatTurn, Document, IndexedDocument, User, add_audit_entry, chat_turns,
-                    create_chat, delete_chat, get_engine, get_own_chat, get_user, list_audit, list_chats)
+from app.db import (AuditEntry, Chat, ChatTurn, Document, IndexedDocument, User, add_audit_entry, chat_topic,
+                    chat_turns, create_chat, delete_chat, get_engine, get_own_chat, get_user, list_audit, list_chats)
 from app.generation import IDK, LLMReply, load_model
 from app.langdetect import detect_language
 from app.memory import chat_title, history_text, memory_used, rewrite_question, summarize
@@ -318,10 +318,11 @@ def run_question(state, events: queue.Queue, q: Question) -> None:
                 with Session(state.engine) as session:
                     chat = session.get(Chat, q.chat_id)
                     history = history_text(chat.summary, chat_turns(session, q.chat_id)) if chat else ""
+                    topic = chat_topic(session, chat) if chat else None
                 search_question, rewrite_seconds = q.text, None
                 if history:  # a follow-up: make it understandable without the chat
                     rewrite_start = time.perf_counter()
-                    rewritten, rewrite_reply = rewrite_question(s, history, q.text)
+                    rewritten, rewrite_reply = rewrite_question(s, history, q.text, topic)
                     rewrite_seconds = time.perf_counter() - rewrite_start
                     if rewritten:
                         search_question = rewritten
