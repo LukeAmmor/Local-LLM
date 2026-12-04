@@ -43,6 +43,10 @@ uv run python -m app.ask "question" --groups hr --mode sparse --no-rerank --no-g
 uv run python -m app.seed                     # Phase 3: demo users (needs RAG_SEED_PASSWORD in .env)
 uv run python -m app.api                      # Phase 3: API on 127.0.0.1:8100, docs at /docs (needs RAG_JWT_SECRET)
 uv run pytest
+npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
+npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
+npm --prefix frontend test                    # vitest (SSE reader, answer parser, formatters)
+npm --prefix frontend run build               # type-check (tsc -b) + production build to frontend/dist/
 ```
 The ingestion registry is keyed on the file hash + settings, not on our code:
 after a code change in parsing, cleaning or chunking, re-index with `--force`.
@@ -65,9 +69,16 @@ silently swap the CUDA build for the CPU one.
     -> `api` (FastAPI endpoints, SSE streaming, audit log); `seed` creates the
     demo users; `db` holds the `users` and `audit_log` tables
 - `backend/tests/`: pytest
+- `frontend/`: Folio, the React web app (Vite). `src/lib/`: plain TypeScript (API
+  calls, SSE reader, answer parser, session, theme, departments + example
+  questions); `src/hooks/`: threads per user, data loading, page images;
+  `src/components/`: sidebar, thread entry, answer text, source panel...;
+  `src/components/ui/`: shadcn/ui components (generated, then restyled by
+  `src/index.css`, the theme); `src/pages/`: login, chat, admin; `src/App.tsx`
+  holds the accounts, the current page and the threads
 - `scripts/`: one-off environment and measurement scripts
 - `data/manifest.yaml`: list of documents; `data/raw/`: downloaded files (gitignored)
-- `eval/`, `finetune/`, `frontend/`, `docs/`: later phases
+- `eval/`, `finetune/`, `docs/`: later phases
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -223,6 +234,46 @@ silently swap the CUDA build for the CPU one.
   after 3.1 s, done after 3.8 s (hr.officer); "Je ne sais pas" in 2.4 s
   (procurement.officer).
 - Corpus notes and extraction quality per document: docs/corpus.md.
+- Phase 4 frontend "Folio", visual style "reading room" (paper and ink,
+  vermilion accent, a colour per department; fonts Newsreader, Instrument
+  Sans, IBM Plex Mono, bundled with fontsource: no CDN, works offline). Vite 8,
+  React 19, TypeScript 7, Tailwind 4 (@tailwindcss/vite), shadcn/ui (CLI
+  4.23.1, Radix, style radix-vega; only the components used are kept). No
+  router, no data-fetching, Markdown, animation or SSE library, no ESLint;
+  CSS-only animations, switched off by "reduce motion".
+- `shadcn init` also installed `cn`, `shadcn` and `@fontsource-variable/inter`
+  and made `utils.ts` re-export `cn` from the `cn` package: removed. `cn()` is
+  our own (clsx + tailwind-merge); the six custom variants the components use
+  (data-open, data-active...) are copied from shadcn/tailwind.css into index.css.
+- Vite dev server on 127.0.0.1:5173 (strictPort), proxy /api -> FOLIO_API_URL
+  (default http://127.0.0.1:8100): one origin, so the backend needs no CORS.
+- The answer stream is read with fetch() + ReadableStream (EventSource can send
+  neither a POST nor an Authorization header); TextDecoder `stream: true` keeps
+  an accent split between two network pieces whole (tested). The answer is
+  parsed into paragraphs, lists, bold and [n] chips (`lib/answer.ts`) and drawn
+  as React text, never as HTML.
+- Sessions: several accounts per tab, each with its own token from its own
+  login, kept in sessionStorage (gone when the tab closes); the switcher only
+  picks which token to send. No password is stored, no impersonation endpoint.
+  Demo mode = `VITE_DEMO_USERS` in `frontend/.env.development` (read by the dev
+  server only): "Sign in all" logs in every demo user with the shared password,
+  all or nothing. Any 401 signs out the account of that token (listener in
+  `api.ts`, handled in App.tsx).
+- Threads live in App state, one per user, not saved (the audit log is the
+  record). A stream keeps running when the user is switched and is aborted at
+  sign-out. Each question is answered on its own: no history is sent (the
+  composer says so). One question at a time per user (send disabled meanwhile).
+- The muted line ("3.8 s · 2 sources") is measured in the browser, from sending
+  the question to the done event: it includes waiting for the question lock.
+- A source is a DOCX when `page_start` is null (no extra field). PDF page images
+  are fetched with the token and shown from a blob URL (an <img> cannot send
+  headers), released when the panel closes.
+- The thread follows the end of the answer unless the user scrolled up (a
+  "stick" flag set on every scroll; fixed after the visual check: the "I don't
+  know" card used to grow below the fold).
+- Visual check without the Chrome extension: scratch scripts (not in the repo)
+  ran the real API code with fake models on port 8199 and drove headless Edge
+  through the DevTools protocol for screenshots, light and dark.
 
 ## Reminders
 - Before recording the demo (end of Phase 7): re-run the default VRAM

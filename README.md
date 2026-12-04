@@ -21,3 +21,11 @@ uv run python -m app.seed      # demo users: hr.officer, hr.manager, procurement
 uv run python -m app.api       # API on http://127.0.0.1:8100 (interactive docs: /docs)
 uv run pytest
 ```
+
+The web app, Folio (React; needs Node.js 22.12 or newer), in a second terminal while the API runs:
+
+```powershell
+npm --prefix frontend install
+npm --prefix frontend run dev  # http://127.0.0.1:5173 (forwards /api to the API on port 8100)
+npm --prefix frontend test
+```

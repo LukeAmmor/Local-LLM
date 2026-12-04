@@ -1,0 +1,72 @@
+/**
+ * Tests of the SSE reader: events cut at empty lines, an event split across
+ * two network pieces, and the stream read end to end from a fake fetch().
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, setUnauthorizedListener } from "./api";
+import { parseEvents, streamAnswer, type AskEvent } from "./sse";
+
+const sse = (event: string, data: object) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+describe("parseEvents", () => {
+  it("reads complete events and keeps the unfinished rest", () => {
+    const text = sse("token", { text: "Six" }) + sse("token", { text: " mois" }) + "event: done\ndata: {\"ans";
+    const { events, rest } = parseEvents(text);
+    expect(events).toEqual([
+      { event: "token", data: { text: "Six" } },
+      { event: "token", data: { text: " mois" } },
+    ]);
+    expect(rest).toBe('event: done\ndata: {"ans');
+  });
+
+  it("accepts Windows line ends and keeps newlines inside the JSON data", () => {
+    const { events, rest } = parseEvents('event: token\r\ndata: {"text": "a\\nb"}\r\n\r\n');
+    expect(events).toEqual([{ event: "token", data: { text: "a\nb" } }]);
+    expect(rest).toBe("");
+  });
+});
+
+/** A fake fetch() whose answer body arrives in the given pieces (bytes). */
+function fakeFetch(status: number, pieces: Uint8Array[], contentType = "text/event-stream") {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      pieces.forEach((p) => controller.enqueue(p));
+      controller.close();
+    },
+  });
+  return vi.fn(async () => new Response(body, { status, headers: { "Content-Type": contentType } }));
+}
+
+describe("streamAnswer", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rebuilds events and accents split between network pieces", async () => {
+    const bytes = new TextEncoder().encode(sse("token", { text: "Délai" }) + sse("done", { answer: "Délai [1]" }));
+    const cut = bytes.indexOf(0xc3) + 1; // in the middle of the two bytes of "é"
+    const fetchMock = fakeFetch(200, [bytes.slice(0, cut), bytes.slice(cut)]);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const events: AskEvent[] = [];
+    await streamAnswer("Quel délai ?", "TOKEN", (e) => events.push(e), new AbortController().signal);
+
+    expect(events.map((e) => e.event)).toEqual(["token", "done"]);
+    expect(events[0].data).toEqual({ text: "Délai" });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer TOKEN");
+    expect(JSON.parse(init.body as string)).toEqual({ question: "Quel délai ?" });
+  });
+
+  it("turns an error answer into an ApiError, and reports a refused token", async () => {
+    const body = new TextEncoder().encode(JSON.stringify({ detail: "invalid or expired token" }));
+    vi.stubGlobal("fetch", fakeFetch(401, [body], "application/json"));
+    const refused: string[] = [];
+    setUnauthorizedListener((token) => refused.push(token));
+
+    const error = await streamAnswer("q", "OLD", () => {}, new AbortController().signal).catch((e) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(401);
+    expect(error.message).toBe("invalid or expired token");
+    expect(refused).toEqual(["OLD"]);
+  });
+});

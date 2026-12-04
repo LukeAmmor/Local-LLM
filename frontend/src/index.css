@@ -1,0 +1,298 @@
+/*
+ * Folio theme: "the reading room".
+ *
+ * Light mode is warm paper with ink, dark mode is ink with paper-coloured
+ * text. One sharp accent (vermilion) marks what matters: citations, the open
+ * source, focus, the main button. Departments get archive folder-tab colours.
+ * Fonts: Newsreader (serif: titles, answers, passages), Instrument Sans
+ * (interface), IBM Plex Mono (catalogue details: pages, sections, scores).
+ * The shadcn components read the colour tokens below (--background, --primary...).
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/newsreader/opsz.css";
+@import "@fontsource-variable/newsreader/opsz-italic.css";
+@import "@fontsource-variable/instrument-sans/wght.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Variants used by the shadcn components (copied from shadcn/tailwind.css, shadcn 4.23.1). */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-active {
+  &:where([data-state="active"]),
+  &:where([data-active]:not([data-active="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-horizontal {
+  &:where([data-orientation="horizontal"]) {
+    @slot;
+  }
+}
+@custom-variant data-vertical {
+  &:where([data-orientation="vertical"]) {
+    @slot;
+  }
+}
+
+@theme inline {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+/* Light: paper and ink. */
+:root {
+  --background: #f4f1e8;
+  --foreground: #1d1c19;
+  --card: #faf8f2;
+  --card-foreground: #1d1c19;
+  --popover: #fcfbf7;
+  --popover-foreground: #1d1c19;
+  --primary: #c2401a; /* vermilion */
+  --primary-foreground: #fff7f2;
+  --secondary: #eae5d8;
+  --secondary-foreground: #1d1c19;
+  --muted: #ebe6da;
+  --muted-foreground: #6a655b;
+  --accent: #e8e2d3;
+  --accent-foreground: #1d1c19;
+  --destructive: #b3261e;
+  --border: #ded7c7;
+  --input: #d5cdbb;
+  --ring: #c2401a;
+  --radius: 0.5rem;
+  --sidebar: #eeeadf;
+
+  /* Archive folder tabs, one per department (app: src/lib/departments.ts). */
+  --dept-hr: #3e6b45;
+  --dept-procurement: #94641a;
+  --dept-it-security: #2f5876;
+  --dept-public: #5e5c57;
+
+  --grain-opacity: 0.06;
+  --ledger-line: rgb(90 75 45 / 0.075);
+  --margin-line: rgb(194 64 26 / 0.38);
+  --shadow-paper: 0 1px 0 rgb(60 45 20 / 0.04), 0 12px 32px -18px rgb(60 45 20 / 0.28);
+}
+
+/* Dark: ink and paper. */
+.dark {
+  --background: #0e1116;
+  --foreground: #e7e2d7;
+  --card: #141821;
+  --card-foreground: #e7e2d7;
+  --popover: #181c26;
+  --popover-foreground: #e7e2d7;
+  --primary: #ff6b3d;
+  --primary-foreground: #1b0e08;
+  --secondary: #1b2029;
+  --secondary-foreground: #e7e2d7;
+  --muted: #1a1f28;
+  --muted-foreground: #938e84;
+  --accent: #1e2430;
+  --accent-foreground: #e7e2d7;
+  --destructive: #f2685e;
+  --border: #262c37;
+  --input: #2e3542;
+  --ring: #ff6b3d;
+  --sidebar: #0b0e12;
+
+  --dept-hr: #8fbe8f;
+  --dept-procurement: #e2b24f;
+  --dept-it-security: #84b0d6;
+  --dept-public: #a8a59e;
+
+  --grain-opacity: 0.05;
+  --ledger-line: rgb(200 210 230 / 0.05);
+  --margin-line: rgb(255 107 61 / 0.32);
+  --shadow-paper: 0 1px 0 rgb(0 0 0 / 0.3), 0 16px 40px -20px rgb(0 0 0 / 0.7);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-foreground;
+    min-height: 100dvh;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 24%, transparent);
+  }
+}
+
+/* Paper grain: a fixed layer of faint noise over the whole page (an inline SVG). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.dark body::before {
+  mix-blend-mode: screen;
+}
+
+/* Ledger paper (login page): ruled lines and a red margin line, like an archive register. */
+@utility ledger {
+  background-image:
+    linear-gradient(to right, transparent 4.5rem, var(--margin-line) 4.5rem, var(--margin-line) calc(4.5rem + 1px), transparent calc(4.5rem + 1px)),
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(2.25rem - 1px), var(--ledger-line) calc(2.25rem - 1px), var(--ledger-line) 2.25rem);
+}
+
+@utility shadow-paper {
+  box-shadow: var(--shadow-paper);
+}
+
+/* --- Motion (all of it is switched off for "reduce motion" users, see the end) --- */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A citation chip "inks in" when the answer is complete: grey, then vermilion. */
+@keyframes ink-in {
+  0% {
+    color: var(--muted-foreground);
+    background-color: var(--muted);
+    transform: scale(0.85);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+}
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes bob {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@utility animate-rise {
+  animation: rise 0.55s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+@utility animate-ink {
+  animation: ink-in 0.55s cubic-bezier(0.3, 0.7, 0.3, 1.2) both;
+}
+@utility animate-panel {
+  animation: slide-in-right 0.32s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+@utility animate-bob {
+  animation: bob 1.2s ease-in-out infinite;
+}
+/* The caret at the end of an answer while it streams. */
+@utility caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--primary);
+  animation: blink 1s steps(1) infinite;
+}
+
+/* Theme switch: colours cross-fade for a moment (src/lib/theme.ts adds this class). */
+.theme-fade,
+.theme-fade *,
+.theme-fade *::before {
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    color 0.3s ease,
+    fill 0.3s ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

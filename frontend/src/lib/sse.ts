@@ -1,0 +1,64 @@
+/**
+ * Read the answer stream of POST /api/ask (Server-Sent Events).
+ *
+ * The browser's EventSource cannot send a POST or an Authorization header,
+ * so the stream is read with fetch(): the response body arrives in pieces,
+ * which are decoded to text and cut into events at each empty line. One
+ * event is an "event: <name>" line and a "data: <JSON>" line (backend/app/api.py):
+ *   token  {"text": ...}      a piece of the answer
+ *   done   {answer, sources...}  once, at the end
+ *   error  {message, audit_id}  the answer failed
+ */
+import { ApiError, checkResponse } from "./api";
+import type { DoneData } from "./types";
+
+export type AskEvent =
+  | { event: "token"; data: { text: string } }
+  | { event: "done"; data: DoneData }
+  | { event: "error"; data: { message: string; audit_id: number } };
+
+/** Cut the complete events off the received text. The rest (an event still arriving) waits for the next piece. */
+export function parseEvents(buffer: string): { events: AskEvent[]; rest: string } {
+  const blocks = buffer.replace(/\r\n/g, "\n").split("\n\n");
+  const rest = blocks.pop() ?? ""; // after the last empty line: not complete yet
+  const events: AskEvent[] = [];
+  for (const block of blocks) {
+    let name = "message";
+    const data: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) name = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+    }
+    if (data.length) events.push({ event: name, data: JSON.parse(data.join("\n")) } as AskEvent);
+  }
+  return { events, rest };
+}
+
+/** Ask a question and call onEvent for each event, until the stream ends. */
+export async function streamAnswer(
+  question: string,
+  token: string,
+  onEvent: (event: AskEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await fetch("/api/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ question }),
+    signal,
+  });
+  await checkResponse(response, token);
+  if (!response.body) throw new ApiError(response.status, "empty answer stream");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }); // stream: a letter split between two pieces stays whole
+    const { events, rest } = parseEvents(buffer);
+    buffer = rest;
+    events.forEach(onEvent);
+  }
+}
