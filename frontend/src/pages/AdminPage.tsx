@@ -8,7 +8,8 @@
  *
  * A click on an audit row opens its detail in the side panel: who asked,
  * which departments were searched, the chat and (for a follow-up) the
- * rewritten question that was searched, the answer, the LLM token counts,
+ * rewritten question and the exact search text (previous question + this
+ * one), the answer, the LLM token counts,
  * the passages given to the LLM (cited or not) and every candidate the
  * search retrieved, with its dense and sparse ranks and its rerank score.
  * Chats themselves are never shown here: the audit log is the record.
@@ -214,6 +215,12 @@ function AuditDetail({ entry }: { entry: AuditEntry }) {
           <>
             <Eyebrow className="mt-4">Searched as (rewritten from the chat)</Eyebrow>
             <p className="mt-2 font-serif text-[1.05rem] leading-snug text-muted-foreground italic">{entry.rewritten_question}</p>
+          </>
+        )}
+        {entry.search_text && (
+          <>
+            <Eyebrow className="mt-4">Search text (previous question + this one)</Eyebrow>
+            <p className="mt-2 font-mono text-[12.5px] whitespace-pre-line text-muted-foreground">{entry.search_text}</p>
           </>
         )}
       </div>

@@ -37,9 +37,12 @@ Chats and memory (Phase 4, app.memory): a question without chat_id starts a
 new chat, titled after the question. A follow-up (a chat that already has
 questions, or a summary) is first rewritten by the LLM into a standalone
 question from the chat's questions and answers and its topic (the first
-question, db.chat_topic); the search and the answer use it. The answer step itself stays single-turn. After each answer the chat
-memory is measured; past chat_memory_tokens the chat locks (409 for the next
-question) and the user can continue in a new chat that starts from a summary.
+question, db.chat_topic). The search embeds the previous searched question +
+the rewritten one (memory.search_text); the reranker and the answer read
+the rewritten question. The answer step itself stays single-turn. After each
+answer the chat memory is measured; past chat_memory_tokens the chat locks
+(409 for the next question) and the user can continue in a new chat that
+starts from a summary.
 
 Streaming (/api/ask) uses Server-Sent Events (SSE): the response stays open
 and the server writes events as they happen. Each event is "event: <name>"
@@ -102,7 +105,7 @@ from app.db import (AuditEntry, Chat, ChatTurn, Document, IndexedDocument, User,
                     chat_turns, create_chat, delete_chat, get_engine, get_own_chat, get_user, list_audit, list_chats)
 from app.generation import IDK, LLMReply, load_model
 from app.langdetect import detect_language
-from app.memory import chat_title, history_text, memory_used, rewrite_question, summarize
+from app.memory import chat_title, history_text, memory_used, rewrite_question, search_text, summarize
 from app.pipeline import RagPipeline, Result
 from app.retrieval import Candidate, can_read
 
@@ -312,12 +315,13 @@ def run_question(state, events: queue.Queue, q: Question) -> None:
         events.put(sse("chat", {"id": q.chat_id, "title": q.chat_title}))
         with state.question_lock:  # one question at a time (GPU memory budget)
             start = time.perf_counter()
-            result, error, rewritten, rewrite_reply = None, None, None, None
+            result, error, rewritten, rewrite_reply, searched_text = None, None, None, None, None
             try:
                 # Read under the lock, so the history includes this chat's previous question.
                 with Session(state.engine) as session:
                     chat = session.get(Chat, q.chat_id)
-                    history = history_text(chat.summary, chat_turns(session, q.chat_id)) if chat else ""
+                    turns = chat_turns(session, q.chat_id) if chat else []
+                    history = history_text(chat.summary, turns) if chat else ""
                     topic = chat_topic(session, chat) if chat else None
                 search_question, rewrite_seconds = q.text, None
                 if history:  # a follow-up: make it understandable without the chat
@@ -327,7 +331,10 @@ def run_question(state, events: queue.Queue, q: Question) -> None:
                     if rewritten:
                         search_question = rewritten
                         events.put(sse("rewritten", {"question": rewritten}))
-                result = state.pipeline.answer(search_question, q.groups, generate=False)  # embed, search, rerank
+                    if s.rewrite_search_with_previous:  # the search also reads the previous question
+                        searched_text = search_text(turns, search_question)
+                result = state.pipeline.answer(search_question, q.groups, generate=False,  # embed, search, rerank
+                                               search_text=searched_text)
                 if rewrite_seconds is not None:
                     result.timings = {"rewrite": rewrite_seconds, **result.timings}
                     if not rewritten:
@@ -342,7 +349,7 @@ def run_question(state, events: queue.Queue, q: Question) -> None:
                 error = f"{type(exc).__name__}: {exc}"
                 log.exception("question failed")
             seconds = time.perf_counter() - start
-            entry = audit_entry(s, q, result, error, seconds, rewritten, rewrite_reply)
+            entry = audit_entry(s, q, result, error, seconds, rewritten, rewrite_reply, searched_text)
             with Session(state.engine) as session:
                 audit_id = add_audit_entry(session, entry)
                 chat_state = save_turn(session, s, q, result, error, rewritten, seconds, audit_id)
@@ -363,14 +370,14 @@ def run_question(state, events: queue.Queue, q: Question) -> None:
 
 
 def audit_entry(s: Settings, q: Question, result: Result | None, error: str | None, seconds: float,
-                rewritten: str | None, rewrite_reply: LLMReply | None) -> AuditEntry:
+                rewritten: str | None, rewrite_reply: LLMReply | None, searched_text: str | None) -> AuditEntry:
     """The audit log row of one question (`error` is None when it was answered)."""
     status = "ok" if error is None else "error"
     entry = AuditEntry(
         created_at=datetime.now(timezone.utc), username=q.username, role=q.role, user_groups=q.own_groups,
         groups=q.groups, question=q.text, language=detect_language(q.text), mode=s.retrieval_mode,
         reranked=s.rerank_enabled, retrieved=[], passages=[], status=status, error=error, seconds=round(seconds, 3),
-        chat_id=q.chat_id, rewritten_question=rewritten,
+        chat_id=q.chat_id, rewritten_question=rewritten, search_text=searched_text,
         rewrite_prompt_tokens=rewrite_reply.prompt_tokens if rewrite_reply else None,
     )
     if result is not None:  # None when the search itself failed

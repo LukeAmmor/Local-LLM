@@ -109,6 +109,7 @@ class AuditEntry(SQLModel, table=True):
     prompt_tokens: int | None = None  # answer call: prompt length in qwen3 tokens (None: LLM not called)
     answer_tokens: int | None = None  # answer call: tokens written
     rewrite_prompt_tokens: int | None = None  # rewrite call: prompt length (the chat memory, measured)
+    search_text: str | None = None  # follow-ups: what the search embedded (previous question + rewritten one)
 
 
 class Chat(SQLModel, table=True):

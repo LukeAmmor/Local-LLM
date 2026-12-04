@@ -359,9 +359,21 @@ silently swap the CUDA build for the CPU one.
     answer, as before). Controlled replay (the rewrite alone on the first
     run's exact history, only the prompt changed): subject added in 2 of 5
     (was 1), and "ah oui une autre question" was no longer replaced by an
-    earlier question (but got the subject appended). Next step, not
-    decided: an example for a message that is not a question, and a rule
-    that the rewritten question must name the subject.
+    earlier question (but got the subject appended).
+  - Follow-up rewrite v3 (one round, decided 2026-12-04, then move on):
+    A = rule "the rewritten question must name its subject in full" + a
+    third example (a message that is not a question, copied); B = the
+    search embeds the previous turn's searched question, a new line, then
+    the rewritten question (`memory.search_text`; the reranker and the answer
+    read the rewritten question alone). Controlled replay of follow-ups
+    13-19, graded by hand against the policy: acceptable answers v1 2/7,
+    v2 3/7, A 5/7 + 1 partial, B 3/7, A+B 6/7. KEPT: A+B (setting
+    `rewrite_search_with_previous`, default true; audit column
+    `search_text`, shown as "Search text" in the audit entry). B alone
+    once hurt (14: World Bank passages mixed into the answer). Still
+    failing: 15 and 17 lack the subject; 17 ("si l'email ne répond pas")
+    gets an unsupported answer in every version (a refusal problem, Phase
+    5). Finding for the presentation: docs/followup-rewrite.md.
   - An answer that cites no passage ("merci beaucoup" -> "Vous êtes le
     bienvenu !") shows a muted "This answer cites no document" and "no
     source" (not "0 sources"). Turning it into "I don't know" waits for Phase 5.
@@ -398,9 +410,11 @@ silently swap the CUDA build for the CPU one.
   project without `--bypass-lock`).
 
 ## Reminders
+- Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
+  the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
   (items 1-6 and 10-14 fine; its findings were fixed, see the decisions log).
-  Still to check during the final demo check:
+  Still to check BEFORE RECORDING (end of Phase 7), with the final demo check:
   7. "New chat with summary" clicked: spinner "Writing the summary...".
   8. In the continued chat, a follow-up that leans on the summary ("Searched as" line).
   9. A renamed chat and the delete dialog.
@@ -427,10 +441,6 @@ silently swap the CUDA build for the CPU one.
   removes the competing French documents. Run this test with all groups.
 - Access test (Phase 2): "Dans quel délai dois-je déposer une plainte écrite pour
   harcèlement sexuel ?" -> hr: "six mois [n]"; procurement: "Je ne sais pas...".
-- Open point (Phase 4, follow-up rewrite v2): 3 of 5 real follow-ups still
-  lose their subject and "ah oui une autre question" is still replaced by an
-  earlier question (decisions log, "Follow-up rewrite v2"). A next step is
-  proposed there, not decided.
 - Phase 5 candidate questions from the Phase 4 check: `eval/candidates.yaml`
   (who receives a harassment complaint: HRD, not the email; the one-month
   rules after filing), with the expected answers, pages and diagnosis.

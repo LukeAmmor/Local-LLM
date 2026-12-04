@@ -138,6 +138,11 @@ class Settings(BaseSettings):
     chat_title_max_chars: int = 60  # a new chat's title: its first question, cut at a word boundary
     chat_rename_max_chars: int = 80  # longest title a user may type
     rewrite_num_predict: int = 128  # maximum length of the rewritten question, in tokens
+    # Follow-ups: the search embeds the previous turn's searched question + the
+    # rewritten question; the reranker and the answer read the rewritten
+    # question alone (rewrite v3, docs/followup-rewrite.md). False: search with
+    # the rewritten question alone.
+    rewrite_search_with_previous: bool = True
     summary_num_predict: int = 300  # maximum length of the summary of a locked chat, in tokens
 
     # --- Authentication (Phase 3) ---

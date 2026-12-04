@@ -147,6 +147,7 @@ export interface AuditEntry {
   prompt_tokens: number | null; // answer call (null: the LLM was not called)
   answer_tokens: number | null;
   rewrite_prompt_tokens: number | null; // follow-ups: the rewrite prompt, which holds the chat memory
+  search_text: string | null; // follow-ups: what the search embedded (previous question + rewritten one)
 }
 
 export interface AuditPage {

@@ -61,7 +61,13 @@ def chunk_payload(doc_id: str, group: str, path: str, index: int) -> dict:
 
 
 class FakeEmbedder:
+    """The same vector for every text (only the access filter decides); keeps the texts it embedded."""
+
+    def __init__(self):
+        self.texts = []
+
     def encode(self, texts):
+        self.texts.extend(texts)
         return [EMBEDDING for _ in texts]
 
 
@@ -435,14 +441,27 @@ def test_follow_up_is_rewritten_and_the_search_uses_the_rewritten_question(clien
     assert "User: What is the deadline for a complaint?\nAssistant: Answer." in rewrite_prompt
     assert "Text of" not in rewrite_prompt and "[1]" not in rewrite_prompt
     assert rewrite_prompt.endswith("Last question: And who do I send it to?")
-    # The answer step is the single-turn step, on the rewritten question.
+    # The search embedded the previous question + the rewritten one; the answer step
+    # (single-turn) reads the rewritten question alone.
+    searched = f"What is the deadline for a complaint?\n{rewritten}"
+    assert client.app.state.pipeline.embedder.texts[-1] == searched
     assert prompts[-1].endswith(f"Question: {rewritten}")
     entry = audit(client)[0]
+    assert entry["search_text"] == searched
     assert (entry["chat_id"], entry["question"], entry["rewritten_question"]) == (chat_id, "And who do I send it to?",
                                                                                 rewritten)
     assert (entry["prompt_tokens"], entry["answer_tokens"], entry["rewrite_prompt_tokens"]) == (1234, 5, 321)
     first = audit(client)[1]
     assert first["rewritten_question"] is None and first["rewrite_prompt_tokens"] is None
+    assert first["search_text"] is None  # a first question searches with its own words
+
+
+def test_follow_up_search_can_use_the_rewritten_question_alone(client, prompts, memory_llm):
+    client.app.state.settings.rewrite_search_with_previous = False
+    chat_id = chat_of(ask(client, "hr.officer", "What is the deadline for a complaint?"))
+    ask(client, "hr.officer", "And who do I send it to?", chat_id=chat_id)
+    assert client.app.state.pipeline.embedder.texts[-1] == "And who do I send it to? (about the procedure)"
+    assert audit(client)[0]["search_text"] is None
 
 
 def test_chat_locks_past_its_memory_limit(client, prompts):

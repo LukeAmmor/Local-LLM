@@ -18,9 +18,19 @@ What and why:
   (for a chat continued from a locked one, the first question of the chat it
   all started from: app.db.chat_topic). Measured on the real stack: without
   it, qwen3 copied short follow-ups like "et après les 6 mois ?" unchanged,
-  and the search drifted to another document. The prompt has one French and
-  one English example for the same reason: a small model follows examples
-  better than rules.
+  and the search drifted to another document. The prompt has a French and an
+  English example for the same reason (a small model follows examples better
+  than rules), and a third example for a message that is not a question
+  (thanks, "another question"): without it, qwen3 replaced such messages by
+  an earlier question or added the chat's subject to them.
+
+  The search also reads the previous question (`search_text`): it embeds the
+  previous turn's searched question + the rewritten question, while the
+  reranker and the answer read the rewritten question alone. When the
+  rewrite still forgets the subject, the previous question usually names
+  it. Measured on the real stack (docs/followup-rewrite.md): prompt and
+  previous question together gave 6 acceptable answers out of 7 follow-ups,
+  versus 3 for the earlier prompt alone.
 
 Memory limit: the history goes into the rewrite prompt, and the LLM context
 is llm_num_ctx (4096) tokens. Python has no qwen3 tokenizer here, so the size
@@ -46,10 +56,10 @@ from app.langdetect import detect_language
 REWRITE_PROMPT = """You rewrite the last message of a conversation so that it can be understood without the conversation. The result is used to search internal documents.
 
 Rules:
-1. If the last message does not name its subject, add the subject of the conversation: the topic given, or what the previous questions are about.
+1. The rewritten question must name its subject in full, so that someone who has not seen the conversation understands it: "the annual leave", not "it", "this" or "the 30 days". If the last message does not name its subject, take it from the topic given or from the previous questions.
 2. Replace the words that refer to the conversation ("it", "they", "this procedure", "and for managers?") with what they refer to.
 3. If the last message already names its subject, copy it unchanged.
-4. If the last message is not a question (thanks, a greeting, "another question"), copy it unchanged. Never repeat an earlier question of the conversation instead.
+4. If the last message is not a question (thanks, a greeting, "another question"), copy it unchanged: do not add a subject, and never repeat an earlier question of the conversation instead.
 5. Do not answer the question and do not add facts.
 6. {language_rule}
 7. Reply with the rewritten question only, on one line.
@@ -62,7 +72,12 @@ Rewritten question: Combien de jours de congé annuel a-t-on par an à temps par
 Example 2
 Topic: How do I report a conflict of interest?
 Last question: who reviews it?
-Rewritten question: Who reviews a conflict of interest report?"""
+Rewritten question: Who reviews a conflict of interest report?
+
+Example 3
+Topic: How do I report a conflict of interest?
+Last question: ok thanks, I have another question
+Rewritten question: ok thanks, I have another question"""
 
 SUMMARY_PROMPT = """You summarize a conversation between an employee and an assistant that answers from internal documents. The summary is the starting context of a new conversation.
 
@@ -162,6 +177,21 @@ def rewrite_question(s: Settings, history: str, question: str, topic: str | None
     """Rewrite a follow-up into a standalone question: (rewritten question or None, the LLM's reply)."""
     reply = complete(s, rewrite_messages(history, question, topic), s.rewrite_num_predict)
     return clean_rewrite(reply.text, s.question_max_chars), reply
+
+
+def search_text(turns: list, question: str) -> str | None:
+    """What a follow-up's search embeds: the previous searched question, a new line, then `question`.
+
+    The previous searched question is what the chat's last answered turn
+    searched with: its rewritten question, or its typed question when it was
+    not rewritten (the first question). Failed turns are skipped, as in the
+    history. None when there is no such turn (a continued chat's first
+    question): the search then reads `question` alone.
+    """
+    previous = [t for t in turns if t.status == "ok" and t.answer]
+    if not previous:
+        return None
+    return f"{previous[-1].rewritten_question or previous[-1].question}\n{question}"
 
 
 # --- The summary of a locked chat ---

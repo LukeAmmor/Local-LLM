@@ -93,7 +93,13 @@ class RagPipeline:
         return payload["text"]
 
     def answer(self, question: str, groups: list[str], mode: str | None = None, rerank: bool | None = None,
-               generate: bool = True, collection: str | None = None) -> Result:
+               generate: bool = True, collection: str | None = None, search_text: str | None = None) -> Result:
+        """Search, rerank and (if `generate`) answer `question` for a user of `groups`.
+
+        `search_text`: what the search embeds instead of the question (chat
+        follow-ups: the previous question + the rewritten one, app.memory).
+        The reranker and the answer always read `question`.
+        """
         s = self.s
         mode = mode or s.retrieval_mode
         rerank = s.rerank_enabled if rerank is None else rerank
@@ -103,7 +109,7 @@ class RagPipeline:
         timings = {}
 
         start = time.perf_counter()
-        embedding = self.embedder.encode([question])[0]
+        embedding = self.embedder.encode([search_text or question])[0]
         timings["embed"] = time.perf_counter() - start
 
         start = time.perf_counter()

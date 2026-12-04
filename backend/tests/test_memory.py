@@ -8,7 +8,7 @@ LLM calls are tested through the API in test_api.py, with a fake LLM).
 from types import SimpleNamespace
 
 from app.memory import (chat_language, chat_title, cited_documents, clean_rewrite, estimate_tokens, history_text,
-                        memory_used, page_list, rewrite_messages, strip_citations)
+                        memory_used, page_list, rewrite_messages, search_text, strip_citations)
 
 
 def turn(question: str, answer: str | None, status: str = "ok", language: str = "en", sources=()) -> SimpleNamespace:
@@ -68,10 +68,28 @@ def test_clean_rewrite_keeps_only_the_question():
 def test_rewrite_prompt_gives_the_topic_then_the_conversation():
     system, user = rewrite_messages("User: Q1?\nAssistant: A.", "et après ?", "Dans quel délai ?")
     assert "Write it in French." in system["content"] and "Example 1" in system["content"]
+    # Example 3: a message that is not a question is copied, not replaced by an earlier question.
+    example = "Last question: ok thanks, I have another question\nRewritten question: ok thanks, I have another question"
+    assert example in system["content"]
     assert user["content"] == ("Topic of the conversation (its first question): Dans quel délai ?\n\n"
                                "Conversation:\n\nUser: Q1?\nAssistant: A.\n\nLast question: et après ?")
     _, no_topic = rewrite_messages("User: Q1?\nAssistant: A.", "and then?", None)
     assert no_topic["content"].startswith("Conversation:")
+
+
+def test_search_text_puts_the_previous_searched_question_first():
+    def turn(question, rewritten=None, status="ok", answer="A."):
+        return SimpleNamespace(question=question, rewritten_question=rewritten, status=status, answer=answer)
+
+    first = turn("Dans quel délai dois-je déposer une plainte ?")
+    assert search_text([first], "À qui adresser la plainte ?") == ("Dans quel délai dois-je déposer une plainte ?\n"
+                                                                    "À qui adresser la plainte ?")
+    # The previous turn was rewritten: its rewritten question is what it searched with.
+    second = turn("et à qui ?", rewritten="À qui adresser la plainte ?")
+    assert search_text([first, second], "Q3") == "À qui adresser la plainte ?\nQ3"
+    # A failed turn is skipped, as in the history; no answered turn at all -> None.
+    assert search_text([first, turn("broken", status="error", answer=None)], "Q3").startswith("Dans quel délai")
+    assert search_text([], "Q1") is None
 
 
 def test_page_list_merges_and_sorts_the_pages():
