@@ -1,15 +1,18 @@
 /**
- * The left column: the wordmark, the navigation, "Your access" (the
- * departments the user can search, each opening its list of documents),
- * the user switcher and the light/dark switch.
+ * The left column: the wordmark, "New chat", the records link, the user's
+ * chats (ChatList), "Your access" (the departments the user can search,
+ * folded into one line; each department opens its list of documents), the
+ * user switcher and the light/dark switch.
  *
- * The navigation follows the role: everyone asks questions; a manager also
- * sees the audit log of their departments; an admin sees the admin page
- * (audit log, users, documents). The backend enforces the same rules (403),
- * hiding the links only keeps the UI tidy.
+ * The records link follows the role: a manager sees the audit log of their
+ * departments, an admin the admin page (audit log, users, documents). The
+ * backend enforces the same rules (403); hiding the links only keeps the UI
+ * tidy. Access itself comes only from the signed-in account: there is no
+ * department picker.
  */
 import { useState } from "react";
-import { Check, ChevronRight, ChevronsUpDown, LogOut, MessageSquareText, Moon, ScrollText, Sun, UserPlus, Users, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, ChevronsUpDown, LogOut, Moon, Plus, ScrollText, Sun, UserPlus, Users, type LucideIcon } from "lucide-react";
+import { ChatList } from "@/components/ChatList";
 import { DeptTag, Eyebrow, UserBadge, Wordmark } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +27,7 @@ import { departmentColor, departmentName, sortDepartments } from "@/lib/departme
 import { plural } from "@/lib/format";
 import type { Account } from "@/lib/session";
 import { currentTheme, setTheme, type Theme } from "@/lib/theme";
-import type { DocumentInfo } from "@/lib/types";
+import type { ChatSummary, DocumentInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type View = "ask" | "records";
@@ -35,6 +38,13 @@ interface Props {
   documents: DocumentInfo[];
   view: View;
   onView: (view: View) => void;
+  chats: ChatSummary[] | null;
+  chatsError: string | null;
+  activeChat: number | null; // null: the new chat page
+  onNewChat: () => void;
+  onOpenChat: (id: number) => void;
+  onRenameChat: (id: number, title: string) => Promise<void>;
+  onDeleteChat: (id: number) => Promise<void>;
   onSwitch: (username: string) => void;
   onAddAccount: () => void;
   onSignOut: () => void;
@@ -42,31 +52,38 @@ interface Props {
 }
 
 export function Sidebar(props: Props) {
-  const { account, documents, view, onView } = props;
+  const { account, documents, view, onView, chats, chatsError, activeChat, onNewChat, onOpenChat, onRenameChat, onDeleteChat } = props;
   const role = account.profile.role;
   return (
     <aside className="flex w-[17.5rem] shrink-0 flex-col border-r bg-sidebar">
-      <div className="px-5 pt-5 pb-6">
+      <div className="px-5 pt-5 pb-5">
         <Wordmark />
       </div>
 
       <nav className="space-y-0.5 px-3">
-        <NavItem icon={MessageSquareText} label="Ask" active={view === "ask"} onClick={() => onView("ask")} />
+        <Button
+          variant="outline"
+          onClick={onNewChat}
+          className={cn("mb-1.5 w-full justify-start gap-2.5 bg-card/70 px-2.5 text-[14px]", view === "ask" && activeChat === null && "border-primary/40")}
+        >
+          <Plus /> New chat
+        </Button>
         {role === "manager" && <NavItem icon={ScrollText} label="Audit log" active={view === "records"} onClick={() => onView("records")} />}
         {role === "admin" && <NavItem icon={Users} label="Admin" active={view === "records"} onClick={() => onView("records")} />}
       </nav>
 
-      <div className="mt-8 min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-        <Eyebrow className="px-2">Your access</Eyebrow>
-        <AccessList groups={account.profile.effective_groups} documents={documents} />
-        <p className="mt-3 px-2 text-[12px] leading-relaxed text-muted-foreground">
-          {role === "admin"
-            ? "Administrator: every department, the users and the full audit log."
-            : role === "manager"
-              ? `Manager: also reads the audit log of ${account.profile.groups.map(departmentName).join(", ")}.`
-              : "Other departments' documents are never searched for you."}
-        </p>
+      <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+        <ChatList
+          chats={chats}
+          error={chatsError}
+          active={view === "ask" ? activeChat : undefined}
+          onOpen={onOpenChat}
+          onRename={onRenameChat}
+          onDelete={onDeleteChat}
+        />
       </div>
+
+      <AccessSection account={account} documents={documents} />
 
       <div className="flex items-center gap-1 border-t p-2.5">
         <UserSwitcher {...props} />
@@ -91,6 +108,45 @@ function NavItem({ icon: Icon, label, active, onClick }: { icon: LucideIcon; lab
       <Icon className="size-4" />
       {label}
     </button>
+  );
+}
+
+/**
+ * "Your access", folded into one line ("HR · Public") above the user
+ * switcher; unfolded: the departments, each opening its documents, and what
+ * the role adds.
+ */
+function AccessSection({ account, documents }: { account: Account; documents: DocumentInfo[] }) {
+  const [open, setOpen] = useState(false);
+  const role = account.profile.role;
+  const groups = account.profile.effective_groups;
+  return (
+    <div className="border-t px-3 py-2">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+      >
+        <Eyebrow className="shrink-0">Your access</Eyebrow>
+        <span className="min-w-0 flex-1 truncate text-right text-[12px] text-muted-foreground">
+          {sortDepartments(groups).map(departmentName).join(" · ")}
+        </span>
+        <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "-rotate-90")} />
+      </button>
+      {open && (
+        <div className="animate-rise max-h-[40vh] overflow-y-auto pb-1">
+          <AccessList groups={groups} documents={documents} />
+          <p className="mt-3 px-2 text-[12px] leading-relaxed text-muted-foreground">
+            {role === "admin"
+              ? "Administrator: every department, the users and the full audit log."
+              : role === "manager"
+                ? `Manager: also reads the audit log of ${account.profile.groups.map(departmentName).join(", ")}.`
+                : "Other departments' documents are never searched for you."}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

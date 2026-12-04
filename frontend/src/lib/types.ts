@@ -33,16 +33,64 @@ export interface Source {
   rerank_score: number | null;
 }
 
+/** The chat memory, in estimated tokens (characters / 3, backend/app/memory.py). */
+export interface Memory {
+  used: number;
+  limit: number;
+}
+
+/** The chat state after an answer: its memory, and whether the answer locked it. */
+export interface ChatState {
+  id: number;
+  locked: boolean;
+  memory: Memory;
+}
+
 /** The last event of a successful answer stream. */
 export interface DoneData {
   answer: string; // the checked answer (invalid citations removed)
   answered: boolean; // false for "I don't know"
   language: string;
+  rewritten_question: string | null; // follow-ups: the standalone question that was searched
   sources: Source[]; // cited passages only
   invalid_citations: number[];
   warnings: string[];
   timings: Record<string, number>;
   audit_id: number;
+  chat: ChatState | null; // null if the chat was deleted while the question ran
+}
+
+/** A chat in the sidebar list (GET /api/chats). */
+export interface ChatSummary {
+  id: number;
+  title: string;
+  created_at: string; // UTC
+  updated_at: string; // UTC, last question: the list is sorted by it
+  locked: boolean;
+}
+
+/** One question and its answer, as stored in a chat. */
+export interface Turn {
+  id: number;
+  created_at: string;
+  question: string;
+  rewritten_question: string | null;
+  answer: string | null; // null when the question failed
+  answered: boolean;
+  language: string;
+  sources: Source[];
+  invalid_citations: number[];
+  status: "ok" | "error";
+  seconds: number;
+  audit_id: number | null;
+}
+
+/** A whole chat (GET /api/chats/{id}). */
+export interface ChatDetail extends ChatSummary {
+  summary: string | null; // the summary of the chat it continues ("New chat with summary")
+  continued_from: number | null;
+  memory: Memory;
+  turns: Turn[];
 }
 
 export interface DocumentInfo {
@@ -94,6 +142,11 @@ export interface AuditEntry {
   status: "ok" | "error";
   error: string | null;
   seconds: number;
+  chat_id: number | null;
+  rewritten_question: string | null;
+  prompt_tokens: number | null; // answer call (null: the LLM was not called)
+  answer_tokens: number | null;
+  rewrite_prompt_tokens: number | null; // follow-ups: the rewrite prompt, which holds the chat memory
 }
 
 export interface AuditPage {

@@ -5,14 +5,18 @@
  * so the stream is read with fetch(): the response body arrives in pieces,
  * which are decoded to text and cut into events at each empty line. One
  * event is an "event: <name>" line and a "data: <JSON>" line (backend/app/api.py):
- *   token  {"text": ...}      a piece of the answer
- *   done   {answer, sources...}  once, at the end
- *   error  {message, audit_id}  the answer failed
+ *   chat       {id, title}          first: the chat of the question (created if chat_id was null)
+ *   rewritten  {question}           follow-ups: the standalone question that is searched
+ *   token      {"text": ...}        a piece of the answer
+ *   done       {answer, sources, chat...}  once, at the end
+ *   error      {message, audit_id}  the answer failed
  */
 import { ApiError, checkResponse } from "./api";
 import type { DoneData } from "./types";
 
 export type AskEvent =
+  | { event: "chat"; data: { id: number; title: string } }
+  | { event: "rewritten"; data: { question: string } }
   | { event: "token"; data: { text: string } }
   | { event: "done"; data: DoneData }
   | { event: "error"; data: { message: string; audit_id: number } };
@@ -34,9 +38,10 @@ export function parseEvents(buffer: string): { events: AskEvent[]; rest: string 
   return { events, rest };
 }
 
-/** Ask a question and call onEvent for each event, until the stream ends. */
+/** Ask a question (in chat `chatId`, or in a new chat if null) and call onEvent for each event, until the stream ends. */
 export async function streamAnswer(
   question: string,
+  chatId: number | null,
   token: string,
   onEvent: (event: AskEvent) => void,
   signal: AbortSignal,
@@ -44,7 +49,7 @@ export async function streamAnswer(
   const response = await fetch("/api/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, chat_id: chatId }),
     signal,
   });
   await checkResponse(response, token);

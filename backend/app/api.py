@@ -6,7 +6,12 @@ Docs:  http://127.0.0.1:8100/docs   (try it: "Authorize" with a token from /api/
 Endpoints (all under /api, so the Phase 4 UI's dev server forwards a single prefix):
   POST /api/auth/login                     {username, password} -> token   anyone
   GET  /api/me                             profile and effective groups    logged in
-  POST /api/ask                            {question} -> streamed answer   logged in
+  POST /api/ask                            {question, chat_id?} -> streamed answer   logged in (own chat)
+  GET  /api/chats                          my chats, latest question first logged in
+  GET  /api/chats/{id}                     a chat: turns, summary, memory  owner only
+  PATCH  /api/chats/{id}                   {title}: rename                 owner only
+  DELETE /api/chats/{id}                   delete (its audit rows stay)    owner only
+  POST /api/chats/{id}/continue            new chat starting from a summary of this one   owner only
   GET  /api/documents                      the documents I may read        logged in
   GET  /api/documents/{doc_id}/pages/{n}   a PDF page as a PNG image       logged in + allowed
   GET  /api/health                         Qdrant and Ollama status        anyone
@@ -24,26 +29,41 @@ Access control, in three layers:
      exist: the API must not reveal which documents exist (the same idea as
      the "I don't know" sentence, which says "the documents you have access to").
   3. What you may administer: role checks, 403 otherwise.
+Chats belong to one user (Phase 4): another user's chat answers 404, like a
+missing one, for every user including the admin. The admin and managers
+read questions through the audit log, never through someone's chats.
+
+Chats and memory (Phase 4, app.memory): a question without chat_id starts a
+new chat, titled after the question. A follow-up (a chat that already has
+questions, or a summary) is first rewritten by the LLM into a standalone
+question from the chat's questions and answers; the search and the answer
+use it. The answer step itself stays single-turn. After each answer the chat
+memory is measured; past chat_memory_tokens the chat locks (409 for the next
+question) and the user can continue in a new chat that starts from a summary.
 
 Streaming (/api/ask) uses Server-Sent Events (SSE): the response stays open
 and the server writes events as they happen. Each event is "event: <name>"
 and "data: <JSON>" followed by an empty line:
+  chat       {id, title}   first, always: the chat this question belongs to.
+  rewritten  {question}    follow-ups only: the standalone question searched.
   token  {"text": ...}   a piece of the answer, while the LLM writes it.
-  done   {answer, answered, sources, ...}   once, at the end. `answer` is the
-         checked answer (invalid citations removed): it replaces the streamed
-         text. `sources` are the cited passages only, with their number [n].
+  done   {answer, answered, sources, chat, ...}   once, at the end. `answer`
+         is the checked answer (invalid citations removed): it replaces the
+         streamed text. `sources` are the cited passages only, with their
+         number [n]. `chat` holds the chat memory and whether it is locked.
   error  {message, audit_id}   something failed (the details are in the audit log).
 The data is JSON, so a newline inside the answer cannot break the format.
 A browser's EventSource cannot send a POST or an Authorization header, so
 the UI (Phase 4) reads this stream with fetch(); `curl -N` shows it live.
 
-One question at a time: a lock covers the whole question (search, rerank,
-answer). The 8 GB GPU budget (docs/vram-budget.md) was measured for one
-question; a second request waits for the first one. Each question runs in
-its own thread, which sends the events to the response through a queue: it
-always runs to the end and releases the lock, even when the client leaves
-early (see answer_events). Then it writes the question to the audit log
-(status "ok" or "error").
+One question at a time: a lock covers the whole question (rewrite, search,
+rerank, answer), and the summary of a chat. The 8 GB GPU budget
+(docs/vram-budget.md) was measured for one question; a second request waits
+for the first one. Each question runs in its own thread, which sends the
+events to the response through a queue: it always runs to the end and
+releases the lock, even when the client leaves early (see answer_events).
+Then it writes the question to the audit log (status "ok" or "error") and
+to its chat.
 
 Startup (lifespan): load RagPipeline once (embedder on CPU, reranker on GPU,
 warm-up), then load the LLM into Ollama (llm_keep_alive = -1 keeps it
@@ -60,6 +80,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
@@ -77,9 +98,11 @@ from transformers.utils import logging as transformers_logging
 from app.auth import (DUMMY_HASH, MIN_SECRET_LENGTH, can_read_audit, create_token, effective_groups, read_token,
                       verify_password)
 from app.config import Settings, get_settings
-from app.db import AuditEntry, Document, IndexedDocument, User, add_audit_entry, get_engine, get_user, list_audit
-from app.generation import load_model
+from app.db import (AuditEntry, Chat, ChatTurn, Document, IndexedDocument, User, add_audit_entry, chat_turns,
+                    create_chat, delete_chat, get_engine, get_own_chat, get_user, list_audit, list_chats)
+from app.generation import IDK, LLMReply, load_model
 from app.langdetect import detect_language
+from app.memory import chat_title, history_text, memory_used, rewrite_question, summarize
 from app.pipeline import RagPipeline, Result
 from app.retrieval import Candidate, can_read
 
@@ -95,6 +118,24 @@ class LoginRequest(BaseModel):
 
 class AskRequest(BaseModel):
     question: str
+    chat_id: int | None = None  # None: start a new chat, titled after the question
+
+
+class RenameRequest(BaseModel):
+    title: str
+
+
+@dataclass
+class Question:
+    """One question as its worker thread needs it. Plain copies, no database
+    objects: the thread runs after the request's database session is closed."""
+    username: str
+    role: str
+    own_groups: list[str]  # the user's departments (what a manager's view of the log uses)
+    groups: list[str]  # effective groups: what the access filter uses
+    text: str  # as typed
+    chat_id: int
+    chat_title: str
 
 
 # --- Dependencies: what FastAPI computes before calling an endpoint ---
@@ -162,6 +203,39 @@ def source_info(number: int, c: Candidate) -> dict:
             "text": p["text"], "rerank_score": c.rerank_score}
 
 
+def memory_info(s: Settings, chat: Chat, turns: list[ChatTurn]) -> dict:
+    """The chat memory in estimated tokens (app.memory): what the composer's meter shows."""
+    return {"used": memory_used(chat.summary, turns, s.chat_chars_per_token), "limit": s.chat_memory_tokens}
+
+
+def chat_info(chat: Chat) -> dict:
+    """A chat in the list of chats."""
+    return {"id": chat.id, "title": chat.title, "created_at": chat.created_at, "updated_at": chat.updated_at,
+            "locked": chat.locked}
+
+
+def turn_info(turn: ChatTurn) -> dict:
+    return {"id": turn.id, "created_at": turn.created_at, "question": turn.question,
+            "rewritten_question": turn.rewritten_question, "answer": turn.answer, "answered": turn.answered,
+            "language": turn.language, "sources": turn.sources, "invalid_citations": turn.invalid_citations,
+            "status": turn.status, "seconds": turn.seconds, "audit_id": turn.audit_id}
+
+
+def chat_detail(s: Settings, session: Session, chat: Chat) -> dict:
+    """A whole chat: what the UI needs to show it again after a reload."""
+    turns = chat_turns(session, chat.id)
+    return {**chat_info(chat), "summary": chat.summary, "continued_from": chat.continued_from,
+            "memory": memory_info(s, chat, turns), "turns": [turn_info(t) for t in turns]}
+
+
+def own_chat(session: Session, chat_id: int, user: User) -> Chat:
+    """The user's own chat, or 404: someone else's chat looks exactly like a missing one."""
+    chat = get_own_chat(session, chat_id, user.username)
+    if chat is None:
+        raise HTTPException(404, "chat not found")
+    return chat
+
+
 def sse(event: str, data: dict) -> str:
     """One Server-Sent Event: its name and its data as one line of JSON, then an empty line."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -187,20 +261,30 @@ def me(request: Request, user: User = Depends(current_user)) -> dict:
 
 
 @router.post("/ask")
-def ask(body: AskRequest, request: Request, user: User = Depends(current_user)) -> StreamingResponse:
-    """Answer a question from the documents the user may read; the answer is streamed (SSE)."""
+def ask(body: AskRequest, request: Request, user: User = Depends(current_user),
+        session: Session = Depends(get_session)) -> StreamingResponse:
+    """Answer a question from the documents the user may read; the answer is streamed (SSE).
+
+    Without chat_id, a new chat is created for the question. With chat_id,
+    the chat must be the user's own (404 otherwise) and not locked (409).
+    """
     s = request.app.state.settings
     question = body.question.strip()
     if not question or len(question) > s.question_max_chars:
         raise HTTPException(422, f"the question must have 1 to {s.question_max_chars} characters")
-    # Plain copies: the stream runs after this request's database session is closed.
-    events = answer_events(request.app.state, user.username, user.role, list(user.groups),
-                           groups_of(request, user), question)
-    return StreamingResponse(events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+    if body.chat_id is None:
+        chat = create_chat(session, user.username, chat_title(question, s.chat_title_max_chars))
+    else:
+        chat = own_chat(session, body.chat_id, user)
+        if chat.locked:
+            raise HTTPException(409, "this chat has reached its memory limit: start a new chat")
+    q = Question(username=user.username, role=user.role, own_groups=list(user.groups),
+                 groups=groups_of(request, user), text=question, chat_id=chat.id, chat_title=chat.title)
+    return StreamingResponse(answer_events(request.app.state, q), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache"})
 
 
-def answer_events(state, username: str, role: str, own_groups: list[str], groups: list[str],
-                  question: str) -> Iterator[str]:
+def answer_events(state, q: Question) -> Iterator[str]:
     """The SSE events of one question, read from a queue filled by run_question() in its own thread.
 
     Why a thread and a queue, and not the lock and the pipeline inside this
@@ -211,37 +295,64 @@ def answer_events(state, username: str, role: str, own_groups: list[str], groups
     question, writes the audit row and releases the lock.
     """
     events: queue.Queue[str | None] = queue.Queue()
-    threading.Thread(target=run_question, daemon=True,
-                     args=(state, events, username, role, own_groups, groups, question)).start()
+    threading.Thread(target=run_question, daemon=True, args=(state, events, q)).start()
     while (event := events.get()) is not None:  # None = end of the stream
         yield event
 
 
-def run_question(state, events: queue.Queue, username: str, role: str, own_groups: list[str],
-                 groups: list[str], question: str) -> None:
-    """Answer one question, putting its SSE events in `events`, then None. Runs in its own thread."""
+def run_question(state, events: queue.Queue, q: Question) -> None:
+    """Answer one question, putting its SSE events in `events`, then None. Runs in its own thread.
+
+    Steps: (follow-ups) rewrite into a standalone question, then the normal
+    single-turn pipeline on it (embed, search, rerank, answer), then the
+    audit row, then the chat turn and the chat memory.
+    """
+    s = state.settings
     try:
+        events.put(sse("chat", {"id": q.chat_id, "title": q.chat_title}))
         with state.question_lock:  # one question at a time (GPU memory budget)
             start = time.perf_counter()
-            result, error = None, None
+            result, error, rewritten, rewrite_reply = None, None, None, None
             try:
-                result = state.pipeline.answer(question, groups, generate=False)  # embed, search, rerank
+                # Read under the lock, so the history includes this chat's previous question.
+                with Session(state.engine) as session:
+                    chat = session.get(Chat, q.chat_id)
+                    history = history_text(chat.summary, chat_turns(session, q.chat_id)) if chat else ""
+                search_question, rewrite_seconds = q.text, None
+                if history:  # a follow-up: make it understandable without the chat
+                    rewrite_start = time.perf_counter()
+                    rewritten, rewrite_reply = rewrite_question(s, history, q.text)
+                    rewrite_seconds = time.perf_counter() - rewrite_start
+                    if rewritten:
+                        search_question = rewritten
+                        events.put(sse("rewritten", {"question": rewritten}))
+                result = state.pipeline.answer(search_question, q.groups, generate=False)  # embed, search, rerank
+                if rewrite_seconds is not None:
+                    result.timings = {"rewrite": rewrite_seconds, **result.timings}
+                    if not rewritten:
+                        result.warnings.append("the rewrite gave no usable question: searched as typed")
+                # The user's own words choose the answer language (a rewrite could drift into the chat's language).
+                typed_language = detect_language(q.text)
+                if typed_language in IDK:
+                    result.language = typed_language
                 for piece in state.pipeline.generate_stream(result):  # the LLM writes the answer
                     events.put(sse("token", {"text": piece}))
             except Exception as exc:  # noqa: BLE001 (Qdrant or Ollama down, prompt too long...)
                 error = f"{type(exc).__name__}: {exc}"
                 log.exception("question failed")
-            entry = audit_entry(state.settings, username, role, own_groups, groups, question,
-                                result, error, time.perf_counter() - start)
+            seconds = time.perf_counter() - start
+            entry = audit_entry(s, q, result, error, seconds, rewritten, rewrite_reply)
             with Session(state.engine) as session:
                 audit_id = add_audit_entry(session, entry)
+                chat_state = save_turn(session, s, q, result, error, rewritten, seconds, audit_id)
         if error is None:
             events.put(sse("done", {
                 "answer": result.answer, "answered": result.answered, "language": result.language,
+                "rewritten_question": rewritten,
                 "sources": [source_info(n, c) for n, c in result.sources],
                 "invalid_citations": result.invalid_citations, "warnings": result.warnings,
                 "timings": {step: round(seconds, 3) for step, seconds in result.timings.items()},
-                "audit_id": audit_id,
+                "audit_id": audit_id, "chat": chat_state,
             }))
         else:
             events.put(sse("error", {"message": "the answer could not be generated (the error is in the audit log)",
@@ -250,14 +361,16 @@ def run_question(state, events: queue.Queue, username: str, role: str, own_group
         events.put(None)  # always end the stream, even if writing the audit row failed
 
 
-def audit_entry(s: Settings, username: str, role: str, own_groups: list[str], groups: list[str], question: str,
-                result: Result | None, error: str | None, seconds: float) -> AuditEntry:
+def audit_entry(s: Settings, q: Question, result: Result | None, error: str | None, seconds: float,
+                rewritten: str | None, rewrite_reply: LLMReply | None) -> AuditEntry:
     """The audit log row of one question (`error` is None when it was answered)."""
     status = "ok" if error is None else "error"
     entry = AuditEntry(
-        created_at=datetime.now(timezone.utc), username=username, role=role, user_groups=own_groups,
-        groups=groups, question=question, language=detect_language(question), mode=s.retrieval_mode,
+        created_at=datetime.now(timezone.utc), username=q.username, role=q.role, user_groups=q.own_groups,
+        groups=q.groups, question=q.text, language=detect_language(q.text), mode=s.retrieval_mode,
         reranked=s.rerank_enabled, retrieved=[], passages=[], status=status, error=error, seconds=round(seconds, 3),
+        chat_id=q.chat_id, rewritten_question=rewritten,
+        rewrite_prompt_tokens=rewrite_reply.prompt_tokens if rewrite_reply else None,
     )
     if result is not None:  # None when the search itself failed
         entry.language, entry.mode, entry.reranked = result.language, result.mode, result.reranked
@@ -267,7 +380,98 @@ def audit_entry(s: Settings, username: str, role: str, own_groups: list[str], gr
                            "cited": p.cited} for n, p in enumerate(result.passages, start=1)]
         entry.answer = result.answer
         entry.answered = result.answered and status == "ok"
+        if result.llm:  # None when the LLM was not called (no passage found)
+            entry.prompt_tokens, entry.answer_tokens = result.llm.prompt_tokens, result.llm.answer_tokens
     return entry
+
+
+def save_turn(session: Session, s: Settings, q: Question, result: Result | None, error: str | None,
+              rewritten: str | None, seconds: float, audit_id: int) -> dict | None:
+    """Store the question in its chat, then measure the chat memory and lock the chat past the limit.
+
+    Returns the chat state for the "done" event, or None if the chat was
+    deleted while the question ran (the audit row is kept anyway).
+    """
+    chat = session.get(Chat, q.chat_id)
+    if chat is None:
+        return None
+    now = datetime.now(timezone.utc)
+    answered = error is None and result is not None
+    session.add(ChatTurn(
+        chat_id=chat.id, created_at=now, question=q.text, rewritten_question=rewritten,
+        answer=result.answer if answered else None, answered=answered and result.answered,
+        language=result.language if result else detect_language(q.text),
+        sources=[source_info(n, c) for n, c in result.sources] if answered else [],
+        invalid_citations=result.invalid_citations if answered else [],
+        status="ok" if answered else "error", seconds=round(seconds, 3), audit_id=audit_id,
+    ))
+    chat.updated_at = now
+    session.commit()
+    turns = chat_turns(session, chat.id)
+    if memory_used(chat.summary, turns, s.chat_chars_per_token) > s.chat_memory_tokens:
+        chat.locked = True  # every question so far was answered with a history within the limit
+        session.add(chat)
+        session.commit()
+    return {"id": chat.id, "locked": chat.locked, "memory": memory_info(s, chat, turns)}
+
+
+@router.get("/chats")
+def my_chats(user: User = Depends(current_user), session: Session = Depends(get_session)) -> list[dict]:
+    """The user's own chats, latest question first. Nobody, not even the admin, lists another user's chats."""
+    return [chat_info(c) for c in list_chats(session, user.username)]
+
+
+@router.get("/chats/{chat_id}")
+def open_chat(chat_id: int, request: Request, user: User = Depends(current_user),
+              session: Session = Depends(get_session)) -> dict:
+    return chat_detail(request.app.state.settings, session, own_chat(session, chat_id, user))
+
+
+@router.patch("/chats/{chat_id}")
+def rename_chat(chat_id: int, body: RenameRequest, request: Request, user: User = Depends(current_user),
+                session: Session = Depends(get_session)) -> dict:
+    s = request.app.state.settings
+    chat = own_chat(session, chat_id, user)
+    title = " ".join(body.title.split())
+    if not title or len(title) > s.chat_rename_max_chars:
+        raise HTTPException(422, f"the title must have 1 to {s.chat_rename_max_chars} characters")
+    chat.title = title  # updated_at is not changed: renaming does not move the chat up the list
+    session.add(chat)
+    session.commit()
+    return chat_info(chat)
+
+
+@router.delete("/chats/{chat_id}", status_code=204)
+def remove_chat(chat_id: int, user: User = Depends(current_user), session: Session = Depends(get_session)) -> Response:
+    """Delete a chat and its turns. Its audit rows stay: the audit trail never changes."""
+    delete_chat(session, own_chat(session, chat_id, user))
+    return Response(status_code=204)
+
+
+@router.post("/chats/{chat_id}/continue")
+def continue_chat(chat_id: int, request: Request, user: User = Depends(current_user),
+                  session: Session = Depends(get_session)) -> dict:
+    """New chat with summary: the LLM summarizes this chat, and the summary starts a new chat of the same user.
+
+    The summary is stored only in the new chat (chats.summary), which belongs
+    to the same user. It counts in the new chat's memory.
+    """
+    s = request.app.state.settings
+    chat = own_chat(session, chat_id, user)
+    turns = chat_turns(session, chat.id)
+    if not any(t.status == "ok" for t in turns):
+        raise HTTPException(400, "this chat has no answer to summarize")
+    try:
+        with request.app.state.question_lock:  # an LLM call: one at a time (GPU memory budget)
+            summary = summarize(s, chat.summary, turns)
+    except (httpx.HTTPError, RuntimeError) as exc:
+        log.exception("summary failed")
+        raise HTTPException(503, "the summary could not be written: try again, or start a new chat") from exc
+    # The marker goes first: the sidebar cuts long titles, and the two chats must not look the same there.
+    prefix = "Continued: "
+    title = prefix + chat_title(chat.title.removeprefix(prefix), s.chat_rename_max_chars - len(prefix))
+    new_chat = create_chat(session, user.username, title, summary=summary, continued_from=chat.id)
+    return chat_detail(s, session, new_chat)
 
 
 @router.get("/documents")

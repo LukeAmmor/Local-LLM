@@ -1,12 +1,13 @@
 /**
- * The whole app: who is signed in, which page is shown, and the threads.
+ * The whole app: who is signed in, which page is shown, and the chats.
  *
  * State kept here, above the pages:
  *   accounts + active  the signed-in accounts of this tab (lib/session.ts)
  *   view               "ask" or "records" (audit log / admin)
- *   threads            every user's questions and answers (useThreads)
+ *   chats              every signed-in user's chats, stored by the backend (useChats)
  * No router: three pages, chosen by state. Signed out, or adding an
- * account: the login page.
+ * account: the login page. Each user has their own chat list, loaded with
+ * their own token when they become the active account.
  *
  * Any API call answered 401 (token expired, user deleted) signs out the
  * account of that token (api.ts reports it here).
@@ -14,8 +15,8 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Sidebar, type View } from "@/components/Sidebar";
+import { isBusy, NO_CHATS, useChats } from "@/hooks/useChats";
 import { useLoad } from "@/hooks/useLoad";
-import { useThreads } from "@/hooks/useThreads";
 import { getDocuments, getMe, setUnauthorizedListener } from "@/lib/api";
 import { loadSession, saveSession, withAccount, type Account } from "@/lib/session";
 import { AdminPage } from "@/pages/AdminPage";
@@ -27,13 +28,18 @@ export default function App() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [view, setView] = useState<View>("ask");
-  const { threads, ask, forget } = useThreads();
+  const chats = useChats();
 
   const { accounts, active } = session;
   const account = accounts.find((a) => a.profile.username === active) ?? accounts[0] ?? null;
   const username = account?.profile.username ?? "";
 
   useEffect(() => saveSession(accounts, account?.profile.username ?? null), [accounts, account]);
+
+  // The active user's chat list: loaded once per user, with their own token.
+  useEffect(() => {
+    if (account) chats.ensureList(account);
+  }, [account?.token]); // not `chats`: it is a new object at every render; the token says when to load
 
   // Once, at start: refresh the stored profiles (an admin may have changed someone's groups).
   useEffect(() => {
@@ -54,7 +60,7 @@ export default function App() {
   }
 
   function signOut(name: string, message?: string) {
-    forget(name);
+    chats.forget(name);
     setSession((s) => {
       const rest = s.accounts.filter((a) => a.profile.username !== name);
       return { accounts: rest, active: s.active === name ? (rest[0]?.profile.username ?? null) : s.active };
@@ -63,7 +69,7 @@ export default function App() {
   }
 
   function signOutAll() {
-    accounts.forEach((a) => forget(a.profile.username));
+    accounts.forEach((a) => chats.forget(a.profile.username));
     setSession({ accounts: [], active: null });
   }
 
@@ -84,6 +90,9 @@ export default function App() {
   }
 
   const page = view === "records" && account.profile.role !== "employee" ? "records" : "ask";
+  const mine = chats.users[username] ?? NO_CHATS;
+  const shown = mine.active === null ? null : (mine.chats[mine.active] ?? null);
+  const busy = isBusy(mine);
   return (
     <div className="flex h-dvh overflow-hidden">
       <Sidebar
@@ -92,6 +101,19 @@ export default function App() {
         documents={documentList}
         view={page}
         onView={setView}
+        chats={mine.list}
+        chatsError={mine.listError}
+        activeChat={mine.active}
+        onNewChat={() => {
+          chats.startNew(username);
+          setView("ask");
+        }}
+        onOpenChat={(id) => {
+          chats.open(account, id);
+          setView("ask");
+        }}
+        onRenameChat={(id, title) => chats.rename(account, id, title)}
+        onDeleteChat={(id) => chats.remove(account, id)}
         onSwitch={(name) => setSession((s) => ({ ...s, active: name }))}
         onAddAccount={() => setAdding(true)}
         onSignOut={() => signOut(username)}
@@ -109,11 +131,19 @@ export default function App() {
         <div className="flex min-h-0 flex-1">
           {page === "ask" ? (
             <ChatPage
-              key={username}
+              key={`${username}:${mine.active ?? "new"}`}
               account={account}
-              entries={threads[username] ?? []}
+              chat={shown}
+              entries={shown?.entries ?? (mine.active === null ? mine.draft : [])}
+              loading={mine.active !== null && !shown && mine.loading === mine.active}
+              error={mine.active !== null && !shown ? mine.openError : null}
+              busy={busy}
               documents={documentMap}
-              onAsk={(question) => ask(account, question)}
+              onAsk={(question) => {
+                if (!busy) chats.ask(account, mine.active, question); // one question at a time per user
+              }}
+              onNewChat={() => chats.startNew(username)}
+              onContinue={() => (mine.active === null ? Promise.resolve() : chats.continueWithSummary(account, mine.active))}
             />
           ) : (
             <AdminPage key={username} account={account} />

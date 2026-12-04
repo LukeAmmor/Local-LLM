@@ -1,4 +1,4 @@
-"""Tests for app.api: login, access control through the API, audit log.
+"""Tests for app.api: login, access control through the API, audit log, chats.
 
 No models, no Ollama, no Docker: everything runs in `uv run pytest`.
 The app gets a FakePipeline: the real RagPipeline code (search with the
@@ -6,7 +6,8 @@ access filter, citation check), but with an in-memory Qdrant (the local mode
 of qdrant-client), a constant fake embedding and a fake LLM. All the chunks
 have the SAME vectors, so only the access filter decides what a user gets.
 The documents are tiny PDFs made with PyMuPDF in a temporary folder,
-registered in a temporary SQLite database.
+registered in a temporary SQLite database. The rewrite and summary calls of
+app.memory get their own fake LLM (`memory_llm`).
 """
 
 import json
@@ -19,10 +20,10 @@ from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 from sqlmodel import Session
 
-from app.api import answer_events, create_app
+from app.api import Question, answer_events, create_app
 from app.auth import create_token, hash_password
 from app.config import Settings
-from app.db import Document, get_engine, save_user
+from app.db import Document, create_chat, get_engine, save_user
 from app.embeddings import Embedding, SparseVector
 from app.generation import LLMReply
 from app.pipeline import RagPipeline
@@ -87,15 +88,43 @@ def prompts(monkeypatch):
         received.append(messages[1]["content"])  # the user message: numbered passages + question
         yield "token", "Answer "
         yield "token", "[1]."
-        yield "done", LLMReply(text="Answer [1].", prompt_tokens=0, answer_tokens=0, prompt_seconds=0.0,
-                               answer_seconds=0.0, load_seconds=0.0, done_reason="stop")
+        yield "done", reply("Answer [1].", prompt_tokens=1234, answer_tokens=5)
 
     monkeypatch.setattr("app.pipeline.chat_stream", fake_chat_stream)
     return received
 
 
+def reply(text: str, prompt_tokens: int = 0, answer_tokens: int = 0) -> LLMReply:
+    return LLMReply(text=text, prompt_tokens=prompt_tokens, answer_tokens=answer_tokens, prompt_seconds=0.0,
+                    answer_seconds=0.0, load_seconds=0.0, done_reason="stop")
+
+
 @pytest.fixture
-def client(tmp_path, prompts):
+def memory_llm(monkeypatch):
+    """Replace the LLM of app.memory (follow-up rewrite, summary) and keep the messages it receives.
+
+    The rewrite answers "Standalone question: <question> (about the procedure)",
+    with a prefix that clean_rewrite() must remove. The summary cites [2],
+    which summarize() must remove.
+    """
+    received = []
+
+    def fake_chat_stream(ollama_url, model, messages, *args):
+        received.append(messages)
+        if messages[0]["content"].startswith("You rewrite"):
+            question = messages[1]["content"].rsplit("Last question: ", 1)[1]
+            text = f"Standalone question: {question} (about the procedure)"
+        else:
+            text = "- Complaints are filed within six months [2]."
+        yield "token", text
+        yield "done", reply(text, prompt_tokens=321)
+
+    monkeypatch.setattr("app.memory.chat_stream", fake_chat_stream)
+    return received
+
+
+@pytest.fixture
+def client(tmp_path, prompts, memory_llm):
     # _env_file=None: the real .env is not read. ollama_url points to a closed
     # port: nothing in these tests may reach a real LLM.
     settings = Settings(_env_file=None, data_dir=tmp_path, jwt_secret=SECRET, rerank_enabled=False,
@@ -125,9 +154,10 @@ def login(client: TestClient, username: str) -> dict:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def ask(client: TestClient, username: str, question: str = "What is the procedure?") -> list[tuple[str, dict]]:
-    """Ask a question as this user; return the SSE events as (name, data)."""
-    response = client.post("/api/ask", json={"question": question}, headers=login(client, username))
+def ask(client: TestClient, username: str, question: str = "What is the procedure?",
+        chat_id: int | None = None) -> list[tuple[str, dict]]:
+    """Ask a question as this user (in a new chat, or in chat_id); return the SSE events as (name, data)."""
+    response = client.post("/api/ask", json={"question": question, "chat_id": chat_id}, headers=login(client, username))
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     events = []
@@ -167,6 +197,8 @@ PROTECTED = [
     ("GET", "/api/me"), ("POST", "/api/ask"), ("GET", "/api/documents"),
     ("GET", "/api/documents/hr-policy/pages/1"), ("GET", "/api/audit"),
     ("GET", "/api/admin/users"), ("GET", "/api/admin/documents"),
+    ("GET", "/api/chats"), ("GET", "/api/chats/1"), ("PATCH", "/api/chats/1"), ("DELETE", "/api/chats/1"),
+    ("POST", "/api/chats/1/continue"),
 ]
 
 
@@ -186,7 +218,7 @@ def bad_tokens() -> dict[str, str | None]:
 def test_unauthenticated_requests_are_refused(client, prompts, method, path):
     for name, token in bad_tokens().items():
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        body = {"question": "What is the procedure?"} if method == "POST" else None
+        body = {"question": "What is the procedure?", "title": "A title"} if method in ("POST", "PATCH") else None
         response = client.request(method, path, headers=headers, json=body)
         assert response.status_code == 401, name
     assert prompts == []  # the LLM was never called
@@ -207,7 +239,7 @@ def test_app_refuses_to_start_without_a_long_secret(tmp_path):
 
 def test_hr_user_never_gets_procurement_chunks(client, prompts):
     events = ask(client, "hr.officer")
-    assert [name for name, _ in events] == ["token", "token", "done"]
+    assert [name for name, _ in events] == ["chat", "token", "token", "done"]
     done = events[-1][1]
     assert done["answer"] == "Answer [1]."
     assert len(done["sources"]) == 1 and done["sources"][0]["doc_id"] in HR_READS
@@ -302,8 +334,12 @@ def test_client_leaving_early_does_not_block_the_next_questions(client, prompts)
     # Read one event of the stream, then leave without closing it, like a
     # browser tab closed during the answer.
     state = client.app.state
-    stream = answer_events(state, "hr.officer", "employee", ["hr"], ["hr", "public"], "What is the procedure?")
-    assert next(stream).startswith("event: token")
+    with Session(state.engine) as session:
+        chat = create_chat(session, "hr.officer", "A chat")
+    q = Question(username="hr.officer", role="employee", own_groups=["hr"], groups=["hr", "public"],
+                 text="What is the procedure?", chat_id=chat.id, chat_title=chat.title)
+    stream = answer_events(state, q)
+    assert next(stream).startswith("event: chat")
     # The question finishes on its own thread and releases the lock.
     assert state.question_lock.acquire(timeout=10)
     state.question_lock.release()
@@ -323,3 +359,161 @@ def test_llm_failure_gives_an_error_event_and_an_audit_entry(client, monkeypatch
     entry = audit(client)[0]
     assert entry["status"] == "error" and "Ollama is down" in entry["error"]
     assert entry["id"] == data["audit_id"] and not entry["answered"]
+
+
+# --- Chats and chat memory (Phase 4) ---
+
+def chat_of(events: list[tuple[str, dict]]) -> int:
+    """The chat id announced by the first event of an answer stream."""
+    name, data = events[0]
+    assert name == "chat"
+    return data["id"]
+
+
+def test_a_question_without_chat_starts_a_new_chat_titled_after_it(client):
+    question = "Dans quel délai dois-je déposer une plainte écrite pour harcèlement sexuel au travail ?"
+    events = ask(client, "hr.officer", question)
+    chat_id = chat_of(events)
+    assert events[0][1]["title"] == "Dans quel délai dois-je déposer une plainte écrite pour…"
+    assert events[-1][1]["chat"]["id"] == chat_id
+    hr = login(client, "hr.officer")
+    chat = client.get(f"/api/chats/{chat_id}", headers=hr).json()
+    assert chat["locked"] is False and chat["summary"] is None
+    assert len(chat["turns"]) == 1
+    turn = chat["turns"][0]
+    assert (turn["question"], turn["answer"], turn["rewritten_question"]) == (question, "Answer [1].", None)
+    assert turn["sources"][0]["text"].startswith("Text of")  # enough to reopen the source panel after a reload
+    assert 0 < chat["memory"]["used"] < chat["memory"]["limit"] == 2000
+
+
+def test_chat_list_is_per_user_and_latest_first(client):
+    first = chat_of(ask(client, "hr.officer", "First question?"))
+    second = chat_of(ask(client, "hr.officer", "Second question?"))
+    ask(client, "procurement.officer", "Procurement question?")
+    chats = client.get("/api/chats", headers=login(client, "hr.officer")).json()
+    assert [c["id"] for c in chats] == [second, first]
+    ask(client, "hr.officer", "Follow-up?", chat_id=first)  # a new question moves the chat to the top
+    chats = client.get("/api/chats", headers=login(client, "hr.officer")).json()
+    assert [c["id"] for c in chats] == [first, second]
+    assert [c["title"] for c in client.get("/api/chats", headers=login(client, "admin")).json()] == []
+
+
+def test_another_users_chat_looks_missing_even_for_the_admin(client, prompts, memory_llm):
+    chat_id = chat_of(ask(client, "hr.officer"))
+    calls = len(prompts)
+    missing = client.get("/api/chats/9999", headers=login(client, "procurement.officer"))
+    assert missing.status_code == 404
+    for username in ("procurement.officer", "hr.manager", "admin"):
+        headers = login(client, username)
+        requests = [
+            client.get(f"/api/chats/{chat_id}", headers=headers),
+            client.patch(f"/api/chats/{chat_id}", json={"title": "Mine now"}, headers=headers),
+            client.delete(f"/api/chats/{chat_id}", headers=headers),
+            client.post(f"/api/chats/{chat_id}/continue", headers=headers),
+            client.post("/api/ask", json={"question": "What is the procedure?", "chat_id": chat_id}, headers=headers),
+        ]
+        for response in requests:
+            assert response.status_code == 404, (username, response.request.method, response.request.url)
+            assert response.json() == missing.json()  # same answer as a chat that does not exist
+    assert len(prompts) == calls and memory_llm == []  # no LLM call was made for them
+    chat = client.get(f"/api/chats/{chat_id}", headers=login(client, "hr.officer")).json()
+    assert chat["title"] == "What is the procedure?" and len(chat["turns"]) == 1  # unchanged
+
+
+def test_follow_up_is_rewritten_and_the_search_uses_the_rewritten_question(client, prompts, memory_llm):
+    chat_id = chat_of(ask(client, "hr.officer", "What is the deadline for a complaint?"))
+    assert memory_llm == []  # a first question is not rewritten
+    events = ask(client, "hr.officer", "And who do I send it to?", chat_id=chat_id)
+    assert [name for name, _ in events] == ["chat", "rewritten", "token", "token", "done"]
+    rewritten = "And who do I send it to? (about the procedure)"  # "Standalone question:" prefix removed
+    assert events[1][1] == {"question": rewritten}
+    assert events[-1][1]["rewritten_question"] == rewritten
+    # The rewrite read the questions and answers only: no passage text, no [n] markers.
+    rewrite_prompt = memory_llm[0][1]["content"]
+    assert "User: What is the deadline for a complaint?\nAssistant: Answer." in rewrite_prompt
+    assert "Text of" not in rewrite_prompt and "[1]" not in rewrite_prompt
+    assert rewrite_prompt.endswith("Last question: And who do I send it to?")
+    # The answer step is the single-turn step, on the rewritten question.
+    assert prompts[-1].endswith(f"Question: {rewritten}")
+    entry = audit(client)[0]
+    assert (entry["chat_id"], entry["question"], entry["rewritten_question"]) == (chat_id, "And who do I send it to?",
+                                                                                rewritten)
+    assert (entry["prompt_tokens"], entry["answer_tokens"], entry["rewrite_prompt_tokens"]) == (1234, 5, 321)
+    first = audit(client)[1]
+    assert first["rewritten_question"] is None and first["rewrite_prompt_tokens"] is None
+
+
+def test_chat_locks_past_its_memory_limit(client, prompts):
+    client.app.state.settings.chat_memory_tokens = 20  # one question and answer (about 72 characters) fill it
+    events = ask(client, "hr.officer", "What is the procedure for a written complaint?")
+    chat_id = chat_of(events)
+    state = events[-1][1]["chat"]
+    assert state["locked"] is True and state["memory"]["used"] > state["memory"]["limit"] == 20
+    calls = len(prompts)
+    hr = login(client, "hr.officer")
+    response = client.post("/api/ask", json={"question": "And then?", "chat_id": chat_id}, headers=hr)
+    assert response.status_code == 409
+    assert len(prompts) == calls
+    chat = client.get(f"/api/chats/{chat_id}", headers=hr).json()
+    assert chat["locked"] is True and len(chat["turns"]) == 1  # still readable
+
+
+def test_new_chat_with_summary_belongs_to_the_same_user(client, memory_llm):
+    client.app.state.settings.chat_memory_tokens = 20
+    chat_id = chat_of(ask(client, "hr.officer", "What is the procedure for a written complaint?"))
+    hr = login(client, "hr.officer")
+    response = client.post(f"/api/chats/{chat_id}/continue", headers=hr)
+    assert response.status_code == 200
+    new_chat = response.json()
+    assert new_chat["continued_from"] == chat_id and new_chat["locked"] is False and new_chat["turns"] == []
+    assert new_chat["title"] == "Continued: What is the procedure for a written complaint?"
+    # The LLM's summary without [n], then the documents cited, listed by code.
+    assert new_chat["summary"].startswith("- Complaints are filed within six months.")
+    cited = new_chat["summary"].split("\n\nDocuments cited:\n")[1]  # all chunks have the same vectors here
+    assert cited in ("- Title of hr-policy (p. 1)", "- Title of public-guide (p. 1)")
+    assert new_chat["memory"]["used"] > 0  # the summary counts in the new chat's memory
+    assert [c["id"] for c in client.get("/api/chats", headers=hr).json()] == [new_chat["id"], chat_id]
+    assert client.get(f"/api/chats/{new_chat['id']}", headers=login(client, "admin")).status_code == 404
+    # The first question of the new chat is a follow-up of the summary: it is rewritten.
+    events = ask(client, "hr.officer", "And the deadline?", chat_id=new_chat["id"])
+    assert events[1][0] == "rewritten"
+    assert "Summary of an earlier chat:\n- Complaints are filed" in memory_llm[-1][1]["content"]
+
+
+def test_a_chat_without_answer_cannot_be_summarized(client, monkeypatch):
+    def broken_llm(*args):
+        raise RuntimeError("Ollama is down")
+        yield
+
+    monkeypatch.setattr("app.pipeline.chat_stream", broken_llm)
+    chat_id = chat_of(ask(client, "hr.officer"))
+    assert client.post(f"/api/chats/{chat_id}/continue", headers=login(client, "hr.officer")).status_code == 400
+
+
+def test_rename_and_delete_keep_the_audit_log(client):
+    chat_id = chat_of(ask(client, "hr.officer"))
+    hr = login(client, "hr.officer")
+    renamed = client.patch(f"/api/chats/{chat_id}", json={"title": "  Harassment   complaint "}, headers=hr)
+    assert renamed.status_code == 200 and renamed.json()["title"] == "Harassment complaint"
+    assert client.patch(f"/api/chats/{chat_id}", json={"title": "   "}, headers=hr).status_code == 422
+    assert client.patch(f"/api/chats/{chat_id}", json={"title": "x" * 81}, headers=hr).status_code == 422
+    assert client.delete(f"/api/chats/{chat_id}", headers=hr).status_code == 204
+    assert client.get(f"/api/chats/{chat_id}", headers=hr).status_code == 404
+    assert client.get("/api/chats", headers=hr).json() == []
+    assert [e["chat_id"] for e in audit(client)] == [chat_id]  # the audit trail does not change
+
+
+def test_old_database_gets_the_new_audit_columns(tmp_path):
+    from sqlalchemy import create_engine, inspect, text
+
+    path = tmp_path / "old.db"
+    old = create_engine(f"sqlite:///{path}")
+    with old.begin() as connection:  # the Phase 3 audit_log table, with one row
+        connection.execute(text("CREATE TABLE audit_log (id INTEGER PRIMARY KEY, question VARCHAR NOT NULL)"))
+        connection.execute(text("INSERT INTO audit_log (question) VALUES ('old question')"))
+    old.dispose()
+    engine = get_engine(path)
+    columns = {c["name"] for c in inspect(engine).get_columns("audit_log")}
+    assert {"chat_id", "rewritten_question", "prompt_tokens", "answer_tokens", "rewrite_prompt_tokens"} <= columns
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT question, chat_id FROM audit_log")).all() == [("old question", None)]

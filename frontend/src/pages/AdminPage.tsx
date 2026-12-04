@@ -7,9 +7,11 @@
  * Employees never see this page (and the backend answers 403).
  *
  * A click on an audit row opens its detail in the side panel: who asked,
- * which departments were searched, the answer, the passages given to the
- * LLM (cited or not) and every candidate the search retrieved, with its
- * dense and sparse ranks and its rerank score.
+ * which departments were searched, the chat and (for a follow-up) the
+ * rewritten question that was searched, the answer, the LLM token counts,
+ * the passages given to the LLM (cited or not) and every candidate the
+ * search retrieved, with its dense and sparse ranks and its rerank score.
+ * Chats themselves are never shown here: the audit log is the record.
  */
 import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, RotateCw } from "lucide-react";
@@ -182,11 +184,32 @@ function AuditDetail({ entry }: { entry: AuditEntry }) {
         <dd><Groups groups={entry.user_groups} /></dd>
         <dt className="text-muted-foreground">Searched</dt>
         <dd><Groups groups={entry.groups} /></dd>
+        {entry.chat_id !== null && (
+          <>
+            <dt className="text-muted-foreground">Chat</dt>
+            <dd className="font-mono">No. {entry.chat_id}{entry.rewritten_question ? " · follow-up" : ""}</dd>
+          </>
+        )}
+        {entry.prompt_tokens !== null && (
+          <>
+            <dt className="text-muted-foreground">LLM tokens</dt>
+            <dd className="font-mono">
+              {entry.prompt_tokens} read · {entry.answer_tokens} written
+              {entry.rewrite_prompt_tokens !== null && ` · rewrite read ${entry.rewrite_prompt_tokens}`}
+            </dd>
+          </>
+        )}
       </dl>
 
       <div>
         <Eyebrow>Question</Eyebrow>
         <p className="mt-2 font-serif text-[1.2rem] leading-snug">{entry.question}</p>
+        {entry.rewritten_question && (
+          <>
+            <Eyebrow className="mt-4">Searched as (rewritten from the chat)</Eyebrow>
+            <p className="mt-2 font-serif text-[1.05rem] leading-snug text-muted-foreground italic">{entry.rewritten_question}</p>
+          </>
+        )}
       </div>
 
       <div>

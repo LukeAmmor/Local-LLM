@@ -24,6 +24,14 @@ describe("parseEvents", () => {
     expect(events).toEqual([{ event: "token", data: { text: "a\nb" } }]);
     expect(rest).toBe("");
   });
+
+  it("reads the chat and rewritten events that come before the answer", () => {
+    const text = sse("chat", { id: 3, title: "Délai" }) + sse("rewritten", { question: "Quel délai pour la plainte ?" });
+    expect(parseEvents(text).events).toEqual([
+      { event: "chat", data: { id: 3, title: "Délai" } },
+      { event: "rewritten", data: { question: "Quel délai pour la plainte ?" } },
+    ]);
+  });
 });
 
 /** A fake fetch() whose answer body arrives in the given pieces (bytes). */
@@ -47,13 +55,13 @@ describe("streamAnswer", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const events: AskEvent[] = [];
-    await streamAnswer("Quel délai ?", "TOKEN", (e) => events.push(e), new AbortController().signal);
+    await streamAnswer("Quel délai ?", 7, "TOKEN", (e) => events.push(e), new AbortController().signal);
 
     expect(events.map((e) => e.event)).toEqual(["token", "done"]);
     expect(events[0].data).toEqual({ text: "Délai" });
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer TOKEN");
-    expect(JSON.parse(init.body as string)).toEqual({ question: "Quel délai ?" });
+    expect(JSON.parse(init.body as string)).toEqual({ question: "Quel délai ?", chat_id: 7 });
   });
 
   it("turns an error answer into an ApiError, and reports a refused token", async () => {
@@ -62,7 +70,7 @@ describe("streamAnswer", () => {
     const refused: string[] = [];
     setUnauthorizedListener((token) => refused.push(token));
 
-    const error = await streamAnswer("q", "OLD", () => {}, new AbortController().signal).catch((e) => e);
+    const error = await streamAnswer("q", null, "OLD", () => {}, new AbortController().signal).catch((e) => e);
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(401);

@@ -8,7 +8,7 @@
  * place handles it, whichever page made the call.
  * The answer stream of /api/ask is read in sse.ts.
  */
-import type { AdminDocument, AuditPage, DocumentInfo, LoginResult, Profile } from "./types";
+import type { AdminDocument, AuditPage, ChatDetail, ChatSummary, DocumentInfo, LoginResult, Profile } from "./types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -70,6 +70,21 @@ export async function login(username: string, password: string): Promise<LoginRe
 }
 
 export const getMe = (token: string) => getJson<Profile>("/me", token);
+export const getChats = (token: string) => getJson<ChatSummary[]>("/chats", token);
+export const getChat = (token: string, id: number) => getJson<ChatDetail>(`/chats/${id}`, token);
+
+export async function renameChat(token: string, id: number, title: string): Promise<ChatSummary> {
+  return (await call(`/chats/${id}`, token, { method: "PATCH", body: JSON.stringify({ title }) })).json();
+}
+
+export async function deleteChat(token: string, id: number): Promise<void> {
+  await call(`/chats/${id}`, token, { method: "DELETE" });
+}
+
+/** "New chat with summary": the backend summarizes the chat (an LLM call, a few seconds) and returns the new chat. */
+export async function continueChat(token: string, id: number): Promise<ChatDetail> {
+  return (await call(`/chats/${id}/continue`, token, { method: "POST" })).json();
+}
 export const getDocuments = (token: string) => getJson<DocumentInfo[]>("/documents", token);
 export const getUsers = (token: string) => getJson<Profile[]>("/admin/users", token);
 export const getAdminDocuments = (token: string) => getJson<AdminDocument[]>("/admin/documents", token);

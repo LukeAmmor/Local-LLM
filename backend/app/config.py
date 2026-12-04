@@ -122,6 +122,24 @@ class Settings(BaseSettings):
     question_max_chars: int = 1000  # longer questions are refused (they would also fill the LLM context)
     page_image_dpi: int = 150  # source page images: an A4 page at 150 dpi is 1240 x 1754 pixels
 
+    # --- Chats and chat memory (Phase 4, app.memory) ---
+    # A follow-up question is rewritten into a standalone question from the
+    # chat's history (its questions and answers, never the old passages); the
+    # answer step itself stays single-turn (5 passages, same prompt).
+    # The memory limit is in ESTIMATED tokens: characters / chat_chars_per_token.
+    # qwen3 measured (Phase 4): French prose about 4.0 characters per token,
+    # English 5.4, table-like text 2.0. 3.0 overestimates prose on purpose.
+    # 2,000 estimated tokens = 6,000 characters (about 10 turns); even at 2.0
+    # characters per token that is 3,000 real tokens, under the rewrite call's
+    # room (num_ctx 4096 - instructions - question - rewrite_num_predict).
+    # Lower it in .env (RAG_CHAT_MEMORY_TOKENS=600) to show the lock in a demo.
+    chat_memory_tokens: int = 2000
+    chat_chars_per_token: float = 3.0
+    chat_title_max_chars: int = 60  # a new chat's title: its first question, cut at a word boundary
+    chat_rename_max_chars: int = 80  # longest title a user may type
+    rewrite_num_predict: int = 128  # maximum length of the rewritten question, in tokens
+    summary_num_predict: int = 300  # maximum length of the summary of a locked chat, in tokens
+
     # --- Authentication (Phase 3) ---
     # The secret signs the login tokens: whoever knows it can forge a token for
     # any user. It lives in .env only, never in the repository, and the API

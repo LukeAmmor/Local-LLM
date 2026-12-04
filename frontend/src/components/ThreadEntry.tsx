@@ -1,5 +1,6 @@
 /**
- * One entry of the conversation: the question as a heading, then, by state:
+ * One entry of the conversation: the question as a heading (for a follow-up,
+ * a muted "Searched as" line with the rewritten question), then, by state:
  *   searching  "Searching HR · Public" (retrieval and reranking, no text yet)
  *   writing    the streamed text with a caret, grey citation chips
  *   done       the checked answer with clickable chips, the source cards
@@ -10,9 +11,9 @@
 import { CircleAlert, SearchX } from "lucide-react";
 import { AnswerText } from "@/components/AnswerText";
 import { CitationChip, DeptTag } from "@/components/marks";
-import type { Entry } from "@/hooks/useThreads";
+import type { Entry } from "@/hooks/useChats";
 import { departmentColor, departmentName, sortDepartments } from "@/lib/departments";
-import { formatSeconds, formatTime, pageLabel, plural } from "@/lib/format";
+import { formatSeconds, formatTime, pageLabel, plural, rewriteChanged } from "@/lib/format";
 import type { DocumentInfo, Source } from "@/lib/types";
 
 interface Props {
@@ -25,8 +26,8 @@ interface Props {
 }
 
 export function ThreadEntry({ entry, number, groups, documents, openNumber, onOpen }: Props) {
-  const done = entry.done;
-  const sourceOf = (n: number) => done?.sources.find((s) => s.number === n);
+  const done = entry.status === "done";
+  const sourceOf = (n: number) => entry.sources.find((s) => s.number === n);
 
   return (
     <article className="animate-rise">
@@ -36,6 +37,12 @@ export function ThreadEntry({ entry, number, groups, documents, openNumber, onOp
       <h2 className={`mt-2 font-serif leading-[1.2] tracking-[-0.015em] text-balance ${entry.question.length > 140 ? "text-xl" : "text-[1.7rem]"}`}>
         {entry.question}
       </h2>
+      {rewriteChanged(entry.question, entry.rewritten) && (
+        <p className="mt-2 text-[13px] leading-snug text-muted-foreground" title="Follow-up rewritten from the chat's memory, then searched">
+          <span className="font-mono text-[10.5px] tracking-[0.12em] uppercase">Searched as</span>{" "}
+          <span className="font-serif italic">{entry.rewritten}</span>
+        </p>
+      )}
 
       <div className="mt-5">
         {entry.status === "searching" && <Searching groups={groups} />}
@@ -46,20 +53,20 @@ export function ThreadEntry({ entry, number, groups, documents, openNumber, onOp
             <p>{entry.error}</p>
           </div>
         )}
-        {done && !done.answered && <DontKnow answer={done.answer} groups={groups} />}
-        {done && done.answered && (
+        {done && !entry.answered && <DontKnow answer={entry.text} groups={groups} />}
+        {done && entry.answered && (
           <>
             <AnswerText
-              text={done.answer}
+              text={entry.text}
               activeNumber={openNumber}
               onCite={(n) => {
                 const source = sourceOf(n);
                 if (source) onOpen(source);
               }}
             />
-            {done.sources.length > 0 && (
+            {entry.sources.length > 0 && (
               <div className="mt-6 grid gap-2 sm:grid-cols-2">
-                {done.sources.map((source, i) => (
+                {entry.sources.map((source, i) => (
                   <SourceCard
                     key={source.number}
                     source={source}
@@ -75,9 +82,9 @@ export function ThreadEntry({ entry, number, groups, documents, openNumber, onOp
         )}
         {done && entry.seconds !== null && (
           <p className="mt-4 font-mono text-[11px] text-muted-foreground">
-            {formatSeconds(entry.seconds)} · {done.answered ? plural(done.sources.length, "source") : "no source"}
-            {done.invalid_citations.length > 0 &&
-              ` · ${plural(done.invalid_citations.length, "invalid citation")} removed (${done.invalid_citations.map((n) => `[${n}]`).join(" ")})`}
+            {formatSeconds(entry.seconds)} · {entry.answered ? plural(entry.sources.length, "source") : "no source"}
+            {entry.invalidCitations.length > 0 &&
+              ` · ${plural(entry.invalidCitations.length, "invalid citation")} removed (${entry.invalidCitations.map((n) => `[${n}]`).join(" ")})`}
           </p>
         )}
       </div>

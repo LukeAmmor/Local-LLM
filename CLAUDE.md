@@ -66,16 +66,17 @@ silently swap the CUDA build for the CPU one.
     (`RagPipeline`, reused by the API and the evaluation) ties them together;
     `ask` is the CLI
   - web API: `auth` (passwords, JWT, roles, effective groups; plain functions)
-    -> `api` (FastAPI endpoints, SSE streaming, audit log); `seed` creates the
-    demo users; `db` holds the `users` and `audit_log` tables
+    -> `api` (FastAPI endpoints, SSE streaming, audit log, chats); `memory`
+    (follow-up rewrite, memory estimate, chat summary); `seed` creates the
+    demo users; `db` holds the `users`, `audit_log`, `chats` and `chat_turns` tables
 - `backend/tests/`: pytest
 - `frontend/`: Folio, the React web app (Vite). `src/lib/`: plain TypeScript (API
   calls, SSE reader, answer parser, session, theme, departments + example
-  questions); `src/hooks/`: threads per user, data loading, page images;
-  `src/components/`: sidebar, thread entry, answer text, source panel...;
+  questions); `src/hooks/`: chats per user (`useChats`), data loading, page images;
+  `src/components/`: sidebar, chat list, thread entry, composer, answer text, source panel...;
   `src/components/ui/`: shadcn/ui components (generated, then restyled by
   `src/index.css`, the theme); `src/pages/`: login, chat, admin; `src/App.tsx`
-  holds the accounts, the current page and the threads
+  holds the accounts, the current page and the chats
 - `scripts/`: one-off environment and measurement scripts
 - `data/manifest.yaml`: list of documents; `data/raw/`: downloaded files (gitignored)
 - `eval/`, `finetune/`, `docs/`: later phases
@@ -259,10 +260,73 @@ silently swap the CUDA build for the CPU one.
   server only): "Sign in all" logs in every demo user with the shared password,
   all or nothing. Any 401 signs out the account of that token (listener in
   `api.ts`, handled in App.tsx).
-- Threads live in App state, one per user, not saved (the audit log is the
-  record). A stream keeps running when the user is switched and is aborted at
-  sign-out. Each question is answered on its own: no history is sent (the
-  composer says so). One question at a time per user (send disabled meanwhile).
+- Chats (Phase 4 redesign, 2026-12-04), stored in SQLite: `chats` (owner
+  username, title, locked, summary, continued_from) and `chat_turns`
+  (question, rewritten question, answer, sources as JSON, status, audit_id).
+  `db.get_own_chat(session, chat_id, username)` is the only way a chat is read:
+  another user's chat gives 404 with the same body as a missing one, for the
+  admin too (the audit log is the admin/manager view, chats are private).
+  Title = the first question cut at a word boundary (60 characters, no LLM
+  call). Rename (<= 80 characters) does not move the chat in the list. Delete
+  removes the chat and its turns and keeps the audit rows (no foreign key).
+- Frontend chats: `useChats` keeps, per user, the list, the opened chats, the
+  active chat and the draft (the new chat page until the `chat` event names
+  its chat). A user's list is loaded with their own token when they become
+  the active account. A stream keeps running when the user or the chat is
+  switched and is aborted at sign-out. One question at a time per user (send
+  disabled meanwhile).
+- Chat memory = follow-up rewrite only (approved plan): before retrieval one
+  short LLM call (`memory.rewrite_question`, num_predict 128) turns the chat's
+  history + the new question into a standalone question; retrieval, rerank
+  and the answer use it. The answer step stays single-turn with 5 passages:
+  the answer prompt never sees the history. History = questions and answers
+  ([n] markers removed), never passages, only turns that ended ok; a
+  continued chat's summary comes first. An unusable rewrite (empty or too
+  long) -> the typed question is searched, with a warning in the audit
+  timings. The answer language follows the typed question, not the rewrite.
+  The rewritten question is shown under the question ("Searched as", only
+  when it differs) and in the audit entry. Phase 5 evaluation stays single-turn.
+- Chat memory budget, measured with qwen3 (`prompt_eval_count`): system prompt
+  + template 187 tokens; passage mean 314, p90 450, max 525; worst top 5 =
+  2,475 tokens. Characters per token: French prose 4.0, English 5.4, French
+  passages 3.45, minimum seen 2.0. Estimate = characters / 3.0 of exactly the
+  history text the rewrite reads (`chat_chars_per_token`). Limit
+  `chat_memory_tokens` = 2,000 (6,000 characters: fits the rewrite's room of
+  about 3,400 tokens even at 2 characters per token). A question is accepted
+  while the memory is within the limit; the answer that pushes it over locks
+  the chat (409 for a question in a locked chat). Lower
+  RAG_CHAT_MEMORY_TOKENS (for example 600) to reach the lock in a few
+  questions for the demo video.
+- Every LLM call (answer, rewrite, summary) uses the same num_ctx: another
+  value would make Ollama reload the model.
+- The summary is written only when "New chat with summary" is clicked
+  (`POST /api/chats/{id}/continue`, under the question lock, 503 if Ollama
+  fails, 400 for a chat without an answer). The LLM writes the bullet points
+  (num_predict 300, about 150 words); the code appends "Documents cited",
+  built from the turns' cited sources (title + pages), so that list cannot be
+  invented. Stored as the new chat's `summary`, same owner. Title
+  "Continued: <old title>": a prefix, because the sidebar cuts long titles and
+  with a "(continued)" suffix both chats looked the same there (visual check).
+- `/api/ask` takes `chat_id` (null = new chat). New SSE events: `chat`
+  ({id, title}, always first, sent BEFORE waiting for the question lock, so the
+  sidebar shows a new chat at once) and `rewritten`; `done` adds
+  `rewritten_question` and `chat` ({id, locked, memory: {used, limit}}).
+- Audit log: new columns chat_id, rewritten_question, prompt_tokens,
+  answer_tokens and rewrite_prompt_tokens (the last one was not in the plan:
+  it shows what the memory costs). SQLite `create_all` never adds columns to an
+  existing table: `db.add_missing_columns` runs ALTER TABLE ADD COLUMN for the
+  missing nullable columns at startup (no Alembic; tested on an old database).
+- Layout fix (measured: the column was centred on the area beside the
+  sidebar, 140 px right of the window centre at 1920 px). At >= 1536 px (2xl)
+  with the source panel closed, a right padding as wide as the sidebar
+  (17.5rem) centres the column on the window; when the panel opens the padding
+  goes and the column centres between the sidebar and the panel (no
+  transition: it would jump, then slide). Below 1536 px it centres beside the
+  sidebar. `scrollbar-gutter: stable both-edges` keeps the thread column in
+  line with the composer. Checked at 1366, 1920 and 2560 px.
+- `components/ui/alert-dialog.tsx` (delete confirmation) is written by hand
+  from the shadcn template: `shadcn add alert-dialog` installed the `cn`
+  package again and asked to overwrite button.tsx (same problem as init).
 - The muted line ("3.8 s · 2 sources") is measured in the browser, from sending
   the question to the done event: it includes waiting for the question lock.
 - A source is a DOCX when `page_start` is null (no extra field). PDF page images
@@ -273,9 +337,44 @@ silently swap the CUDA build for the CPU one.
   know" card used to grow below the fold).
 - Visual check without the Chrome extension: scratch scripts (not in the repo)
   ran the real API code with fake models on port 8199 and drove headless Edge
-  through the DevTools protocol for screenshots, light and dark.
+  through the DevTools protocol for screenshots, light and dark. Redesign
+  check: real mouse/keyboard events (Radix menus ignore synthetic clicks), a
+  second Vite on port 5199 (Vite 8 refuses a second dev server of the same
+  project without `--bypass-lock`).
 
 ## Reminders
+- Real-stack screenshot check of the chat redesign (student, 1920x1080, light
+  unless said). Set `RAG_CHAT_MEMORY_TOKENS=600` in .env and restart the API
+  so the lock comes after a few questions.
+  1. Login page.
+  2. hr.officer, new chat page: greeting, example cards, column centred on the window.
+  3. Example "Dans quel délai dois-je déposer une plainte écrite pour harcèlement
+     sexuel ?" -> "six mois [n]", ILO Circular 543; the chat appears at the
+     top of the sidebar, titled after the question.
+  4. Follow-up "Et à qui dois-je l'adresser ?" -> muted "Searched as ..." line,
+     cited answer, memory meter in the composer.
+  5. A citation of the follow-up opened: side panel with the page image,
+     column shifted between the sidebar and the panel.
+  6. More follow-ups until the lock: "Memory full" card, composer disabled,
+     lock icon in the sidebar.
+  7. "New chat with summary" clicked: spinner "Writing the summary...".
+  8. The continued chat: summary card with "Documents cités"/"Documents cited",
+     title "Continued: ..."; a follow-up that leans on the summary gets a
+     "Searched as" line.
+  9. Sidebar: the "..." menu (Rename, Delete), a renamed chat, the delete dialog.
+  10. Reload (F5): the chats come back; the locked chat is still readable and locked.
+  11. procurement.officer: own (empty) chat list; the same "délai" question ->
+      "Je ne sais pas" card.
+  12. admin -> Admin -> Audit log, the follow-up's entry: Chat No. ... follow-up,
+      "Searched as (rewritten from the chat)", LLM tokens.
+  13. hr.manager -> Audit log: hr.officer's questions only (not admin's, not
+      procurement's).
+  14. Dark mode: the locked chat.
+  15. 1366x768: a chat with the panel open (column still readable).
+  Example questions check (as admin, each in a new chat): every card of
+  `lib/departments.ts` must give a cited answer, not "I don't know": hr x2,
+  procurement x2, it-security x2, public x1. Remove the 600 setting afterwards
+  (or keep it for the demo video).
 - Before recording the demo (end of Phase 7): re-run the default VRAM
   measurement with OBS open AND recording, and check there is no paging:
   `uv run python scripts/measure_vram.py --embed-device cpu --rerank-device cuda --num-ctx 4096 --label obs-recording`
