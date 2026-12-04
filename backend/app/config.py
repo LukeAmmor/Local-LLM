@@ -145,6 +145,24 @@ class Settings(BaseSettings):
     rewrite_search_with_previous: bool = True
     summary_num_predict: int = 300  # maximum length of the summary of a locked chat, in tokens
 
+    # --- Evaluation (Phase 5) ---
+    # The test set's source files and the built test set live in eval/
+    # (eval/README.md explains how to write and review questions).
+    eval_dir: Path = REPO_ROOT / "eval"
+    # app.synth: questions written by the LLM from sampled chunks, for review.
+    synth_seed: int = 2026  # same seed = same chunks and languages chosen
+    synth_answerable_per_department: int = 9  # questions answered by one passage
+    synth_cross_lingual_share: float = 0.33  # share of them asked in the other language
+    synth_not_in_corpus_per_department: int = 2  # plausible questions the documents do not answer
+    synth_no_access: int = 10  # generated questions asked again by a user without access
+    synth_broad_no_access: int = 4  # broad questions about a restricted document, asked without access
+    synth_min_chunk_chars: int = 600  # shorter chunks (headings, lists) give poor questions
+    # A passage of the other-language document this similar (bge-m3 dense
+    # cosine) is proposed as a second source: the ANSSI guide and the
+    # procurement regulations exist in English and in French.
+    synth_parallel_min_score: float = 0.80
+    synth_num_predict: int = 400  # longest LLM reply when writing one question
+
     # --- Authentication (Phase 3) ---
     # The secret signs the login tokens: whoever knows it can forge a token for
     # any user. It lives in .env only, never in the repository, and the API

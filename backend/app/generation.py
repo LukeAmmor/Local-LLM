@@ -138,13 +138,17 @@ def llm_reply(text: str, data: dict) -> LLMReply:
 
 
 def chat_stream(ollama_url: str, model: str, messages: list[dict], num_ctx: int, num_predict: int,
-                temperature: float, keep_alive: str, timeout: float) -> Iterator[tuple[str, str | LLMReply]]:
+                temperature: float, keep_alive: str, timeout: float,
+                json_schema: dict | None = None) -> Iterator[tuple[str, str | LLMReply]]:
     """Ask the LLM and stream its answer.
 
     Yields ("token", text piece) while the LLM writes, then ("done", LLMReply)
     once, with the whole answer and the statistics. Ollama sends one JSON
     object per line: {"message": {"content": "piece"}, "done": false}, and
     a last one with "done": true and the token counts and durations.
+
+    `json_schema` (Phase 5 tools): Ollama then constrains the answer to JSON
+    that matches this schema (its "format" field), so it always parses.
     """
     body = {
         "model": model,
@@ -155,6 +159,8 @@ def chat_stream(ollama_url: str, model: str, messages: list[dict], num_ctx: int,
         "keep_alive": keep_alive_value(keep_alive),
         "options": {"num_ctx": num_ctx, "num_predict": num_predict, "temperature": temperature},
     }
+    if json_schema is not None:
+        body["format"] = json_schema
     pieces = []
     with httpx.stream("POST", f"{ollama_url}/api/chat", json=body, timeout=timeout) as response:
         if response.status_code != 200:

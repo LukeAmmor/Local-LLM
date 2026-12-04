@@ -1,0 +1,27 @@
+# Your test questions: 24 of them, hw-01 to hw-24 (eval/README.md says which ones,
+# the rules and two filled examples). Copy the block below for each question,
+# remove the "# " in front of its lines, fill it in, then run:
+#   uv run python -m app.testset check
+#
+# Answerable question (PDF documents: relevant_pages; the French DOCX: relevant_sections):
+#
+# - id: hw-01
+#   question: "..."
+#   language: fr                       # fr or en: the language of the question
+#   user_group: hr                     # hr, it-security, procurement or public
+#   reference_answer: >
+#     The answer, from the document's text, in the language of the question.
+#   relevant_pages: {doc-id: [12]}     # the PDF viewer's page number = the app's "p. 12"
+#   quote: >
+#     The sentence of the document that holds the answer (copied, any language).
+#
+# Unanswerable question:
+#
+# - id: hw-23
+#   question: "..."
+#   language: en
+#   user_group: procurement
+#   answerable: false
+#   unanswerable_reason: no-access     # or not-in-corpus
+#   department: hr                     # no-access: the department that has the answer
+#   note: Where the answer is, or why no document answers it.

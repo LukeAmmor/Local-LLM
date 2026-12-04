@@ -42,6 +42,9 @@ uv run python -m app.ask "question" --groups hr                    # Phase 2: an
 uv run python -m app.ask "question" --groups hr --mode sparse --no-rerank --no-generate --verbose
 uv run python -m app.seed                     # Phase 3: demo users (needs RAG_SEED_PASSWORD in .env)
 uv run python -m app.api                      # Phase 3: API on 127.0.0.1:8100, docs at /docs (needs RAG_JWT_SECRET)
+uv run python -m app.synth                    # Phase 5: draft test questions -> eval/synthetic_review.yaml (never overwrites)
+uv run python -m app.testset check            # check eval/candidates|handwritten|synthetic_review.yaml
+uv run python -m app.testset build            # write eval/testset.jsonl (approved drafts only)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -79,8 +82,12 @@ silently swap the CUDA build for the CPU one.
   holds the accounts, the current page and the chats
 - `scripts/`: one-off environment and measurement scripts
 - `data/manifest.yaml`: list of documents; `data/raw/`: downloaded files (gitignored)
-- `eval/candidates.yaml`: candidate questions for the Phase 5 test set (found in
-  the Phase 4 checks); the rest of `eval/` and `finetune/`: later phases
+- `eval/`: the Phase 5 test set. `README.md` (how to write and review
+  questions), `candidates.yaml` (found in Phases 2-4), `handwritten.yaml`
+  (the student's), `synthetic_review.yaml` (drafts by `app.synth`, reviewed),
+  `testset.jsonl` (built by `app.testset`); `results/` later. `finetune/`: Phase 6
+- Phase 5 code in `backend/app/`: `testset` (question format, checks, build),
+  `synth` (drafts by the local LLM)
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -408,6 +415,47 @@ silently swap the CUDA build for the CPU one.
   check: real mouse/keyboard events (Radix menus ignore synthetic clicks), a
   second Vite on port 5199 (Vite 8 refuses a second dev server of the same
   project without `--bypass-lock`).
+- Phase 5 plan (approved 2026-12-04): test set of about 70 single-turn
+  questions; retrieval metrics Recall@5/@10, MRR, nDCG@10 on 16 configs
+  (dense / sparse / hybrid / hybrid + rerank x indexes 400+header, 256, 800,
+  400 without header; header tested at 400 only); answers on 7 configs;
+  RAGAS (faithfulness, answer relevancy, context precision, context recall)
+  on hybrid + rerank, dense, and the best other chunk size, with qwen3:8b as
+  the LOCAL judge only (no external judge). Limitation for
+  docs/evaluation.md: qwen3 judging its own answers may be lenient. 800-token
+  chunks: 5 passages, num_ctx 8k, two steps (retrieval, then the LLM alone on
+  the GPU). Custom metrics: citation accuracy, refusal accuracy + wrong
+  refusals, latency per stage. Access test on the real index: 0 leaked
+  chunks. Summaries, charts and per-question results are committed.
+- Packages approved for Phase 5: ragas (0.4.4, pulls 43 packages incl.
+  LangChain/LangGraph/LangSmith/OpenAI client, evaluation only) and
+  matplotlib, in a dependency group `eval`: default on Windows, left out on
+  the Linux server. Not added yet (first needed for RAGAS and the charts).
+  RAGAS sends anonymous usage statistics unless RAGAS_DO_NOT_TRACK=true: set
+  in code before the import.
+- Test set format (`app.testset`): fields id, question, language,
+  reference_answer, relevant_doc_ids, relevant_pages {doc_id: [pages]} (PDF),
+  relevant_sections {doc_id: [headings]} (DOCX), department, user_group,
+  answerable, unanswerable_reason (no-access | not-in-corpus), origin
+  (candidate | handwritten | synthetic | constructed). Written in YAML,
+  checked against the corpus (pages exist, DOCX headings exist in the index,
+  the asker can read an answerable question's documents, a no-access asker
+  cannot read the department), built into eval/testset.jsonl. Relevance is
+  by document + page/section, never by chunk: one test set for every chunk
+  size. user_group "all" = every group (the admin). Misspelt fields are
+  errors (pydantic extra="forbid").
+- `app.synth` drafts (all "pending" until the student approves): answerable
+  (one usable chunk per question, departments' documents taken in turn,
+  about a third asked in the other language), not-in-corpus (per department
+  and language, with the 3 nearest passages in the note), no-access (an
+  answerable draft re-asked by a group that cannot read it, built by rule)
+  and broad no-access. NOT filtered by whether retrieval finds the passage
+  (that would bias the test set towards what already works). A passage of
+  an other-language document of the same department with dense cosine >=
+  0.80 is proposed as a second source (ANSSI guide and procurement
+  regulations exist in EN and FR; the regulations are different editions).
+  The LLM replies in JSON checked by Ollama (`format` = JSON schema, new
+  optional `json_schema` argument of `generation.chat_stream`).
 
 ## Reminders
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
@@ -432,18 +480,19 @@ silently swap the CUDA build for the CPU one.
 - Before recording the demo (end of Phase 7): re-run the default VRAM
   measurement with OBS open AND recording, and check there is no paging:
   `uv run python scripts/measure_vram.py --embed-device cpu --rerank-device cuda --num-ctx 4096 --label obs-recording`
-- Test set idea (Phase 5): a French question about harassment at work must
-  retrieve the English ILO harassment policy (ilo-harassment-policy-en):
-  cross-lingual recall. "Quelle est la procédure en cas de harcèlement sexuel au
-  travail ?" (Phase 2): for a user with ALL groups, sparse alone misses it (top 5 =
-  French it-security/procurement passages), hybrid + rerank gives 5/5 ILO
-  passages. For hr + public only, sparse finds it at rank 1: the access filter
-  removes the competing French documents. Run this test with all groups.
-- Access test (Phase 2): "Dans quel délai dois-je déposer une plainte écrite pour
-  harcèlement sexuel ?" -> hr: "six mois [n]"; procurement: "Je ne sais pas...".
-- Phase 5 candidate questions from the Phase 4 check: `eval/candidates.yaml`
-  (who receives a harassment complaint: HRD, not the email; the one-month
-  rules after filing), with the expected answers, pages and diagnosis.
+- The Phase 2-4 test ideas are now in `eval/candidates.yaml` (6 questions):
+  the cross-lingual harassment procedure asked with ALL groups (Phase 2:
+  sparse alone missed the ILO policy, hybrid + rerank found it; for hr +
+  public sparse finds it at rank 1 because the filter removes the competing
+  French documents), the same question as procurement (broad, no access),
+  the "délai" access test as hr and as procurement, and the two Phase 4
+  answer-quality cases (HRD, the one-month rules).
+- Phase 5 status: step 5.1 approved 2026-12-04 (app.testset, app.synth,
+  eval/README.md, template, 6 candidates, 58 drafts). Waiting for the student: 24 handwritten
+  questions and the review of eval/synthetic_review.yaml. Then: build, then
+  retrieval + access test.
+- Phase 6: build the training pairs separately and keep the Phase 5 test
+  questions (and ideally their passages) out of them.
 - Open point for Phase 5 (found in Phase 4): an answer can cite no passage
   ("merci beaucoup" got "Vous êtes le bienvenu !"). The UI now says "This
   answer cites no document"; whether such answers become "I don't know" is
@@ -455,8 +504,9 @@ silently swap the CUDA build for the CPU one.
   harcèlement sexuel au travail ?" asked as procurement (the precise "délai"
   question above is refused correctly). A rerank-score cut-off alone will not
   fix it: right cross-lingual answers also score very low (0.019, 0.058; see
-  the decisions log). Put such questions in the Phase 5 test set (no answer in
-  the user's documents) and measure the refusal rate before choosing a fix.
+  the decisions log). In the test set: candidates.yaml
+  (phase2-harassment-procedure-procurement) and the synthetic "broad
+  no-access" drafts; measure the refusal rate before choosing a fix.
 - VRAM during Phase 2: the desktop apps (Steam, Wallpaper Engine, Discord...)
   varied between about 1.0 and 1.75 GB within minutes, and prompt reading
   dropped to 205-447 tokens/s (paging) in 2 of 12 runs, once even without the

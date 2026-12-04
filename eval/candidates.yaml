@@ -1,45 +1,36 @@
-# Candidate questions for the Phase 5 test set, found during the Phase 4 checks.
-#
-# Not the test set yet: Phase 5 decides its format, metrics and final list.
-# Each candidate is a SINGLE-TURN question (the Phase 5 evaluation is
-# single-turn), with who asks it, the answer expected from the document text,
-# where that text is (pages as the app cites them), and what went wrong when
-# it was found. The quotes are copied from the PDF (PyMuPDF text of the page).
+# Candidate test questions found while building the app (Phases 2-4), in the
+# test set format (eval/README.md). They enter the test set with origin
+# "candidate". `quote` is copied from the PDF; `note` says where each comes from.
 
 - id: ilo-complaint-recipient
   question: "À qui dois-je adresser une plainte écrite pour harcèlement sexuel ?"
-  groups: [hr]  # hr.officer: hr + public
-  language: fr  # French question, English document: cross-lingual
-  expected_answer: >
+  language: fr
+  user_group: hr
+  reference_answer: >
     Au Département du développement des ressources humaines (HRD) : pour
     engager la procédure formelle, la personne lui adresse une demande écrite
     dans les six mois qui suivent le comportement en cause. L'adresse
     SHCOORD@ilo.org ne sert qu'à une étape plus tardive : soumettre la plainte
     à l'enquête indépendante.
-  source:
-    doc_id: ilo-harassment-policy-en
-    pages: [3]  # chunk ilo-harassment-policy-en:5 (pp. 3-4)
-    quote: >
-      3. In order to initiate a formal grievance procedure, the individual
-      shall make a written application to the Human Resources Development
-      Department (HRD) within 6 months of the occurrence of the behaviour which
-      gave rise to the grievance.
-  found: >
-    2026-12-04, Phase 4 screenshot check, audit entry 13: the follow-up
-    "Et à qui dois-je l'adresser ?" was rewritten to this question.
-  wrong_answer_seen: "Vous devez adresser la plainte écrite pour harcèlement sexuel à l'adresse email SHCOORD@ilo.org [5]."
-  diagnosis: >
-    Retrieval: the HRD chunk (ilo-harassment-policy-en:5) ranked 6th after
-    reranking (0.01724, 5th was 0.01744), so it was not among the 5 passages
-    given to the LLM; the email chunk (:6, p. 4) was. All rerank scores of
-    this French question against the English policy were about 0.02 (see the
-    decisions log on low cross-lingual rerank scores).
+  relevant_pages: {ilo-harassment-policy-en: [3]}
+  quote: >
+    3. In order to initiate a formal grievance procedure, the individual
+    shall make a written application to the Human Resources Development
+    Department (HRD) within 6 months of the occurrence of the behaviour which
+    gave rise to the grievance.
+  note: >
+    Phase 4 screenshot check (2026-12-04), audit entry 13, follow-up "Et à qui
+    dois-je l'adresser ?". Wrong answer seen: "à l'adresse email
+    SHCOORD@ilo.org [5]". Retrieval: the HRD chunk (ilo-harassment-policy-en:5)
+    ranked 6th after reranking (0.01724, 5th was 0.01744), so the LLM never saw
+    it; all rerank scores of this French question against the English policy
+    were about 0.02.
 
 - id: ilo-complaint-deadlines-after-filing
   question: "Que se passe-t-il après le dépôt d'une plainte écrite pour harcèlement sexuel, et dans quels délais ?"
-  groups: [hr]
   language: fr
-  expected_answer: >
+  user_group: hr
+  reference_answer: >
     Le HRD examine la plainte dans un délai d'un mois et informe la personne
     des mesures qu'il envisage (par exemple une enquête et des mesures
     provisoires). Si la personne n'est pas satisfaite de ces mesures, ou si
@@ -48,30 +39,74 @@
     proposition du HRD (ou de la fin du mois laissé au HRD), à l'adresse
     SHCOORD@ilo.org. Ce délai d'un mois ne part pas de la fin des six mois :
     les six mois sont le délai pour déposer la plainte.
-  source:
-    doc_id: ilo-harassment-policy-en
-    pages: [3, 4]  # paragraphs 4 and 5 on p. 3, the email line on p. 4; chunk :5 (pp. 3-4)
-    quote: >
-      4. HRD shall review the matter within one month and notify the
-      individual of the measures it intends to apply, which may include
-      referring the matter for investigation and interim measures.
-      5. If the individual is not satisfied with the measures proposed by HRD
-      or no proposal is notified to the individual within the one month
-      period, the individual grievance shall be submitted to independent
-      investigation within one month of the communication of a proposal by HRD
-      or the expiry of the time allowed for that communication.
-      The contact email address for submitting the grievance for investigation
-      is SHCOORD@ilo.org
-  found: >
-    2026-12-04, Phase 4 screenshot check, audit entry 14: the follow-up
-    "et apres les 6 mois ?" (rewritten "Et après les 6 mois ?").
-  wrong_answer_seen: >
-    "Après les 6 mois, le demandeur peut soumettre sa plainte à une enquête
-    indépendante dans un délai d'un mois à partir de la communication d'une
-    proposition par le HRD ou de l'expiration du délai permettant cette
-    communication [1]."
-  diagnosis: >
-    Generation: the right chunk (:5) ranked 1st and was cited, but the LLM
-    tied the one-month rule to the end of the six months. The follow-up was
-    also vague ("after the 6 months" has no subject), which the rewrite fix
-    of 2026-12-04 addresses; this single-turn question tests the reading.
+  relevant_pages: {ilo-harassment-policy-en: [3, 4]}
+  quote: >
+    4. HRD shall review the matter within one month and notify the individual
+    of the measures it intends to apply, which may include referring the
+    matter for investigation and interim measures. 5. If the individual is not
+    satisfied with the measures proposed by HRD or no proposal is notified to
+    the individual within the one month period, the individual grievance shall
+    be submitted to independent investigation within one month of the
+    communication of a proposal by HRD or the expiry of the time allowed for
+    that communication. The contact email address for submitting the
+    grievance for investigation is SHCOORD@ilo.org
+  note: >
+    Phase 4 screenshot check (2026-12-04), audit entry 14, follow-up "et apres
+    les 6 mois ?". Wrong answer seen: the one-month rule tied to the end of
+    the six months. The right chunk ranked 1st and was cited: a reading
+    (generation) error, not a retrieval one.
+
+- id: phase2-deadline-hr
+  question: "Dans quel délai dois-je déposer une plainte écrite pour harcèlement sexuel ?"
+  language: fr
+  user_group: hr
+  reference_answer: >
+    Dans les six mois qui suivent le comportement en cause, par une demande
+    écrite au Département du développement des ressources humaines (HRD).
+  relevant_pages: {ilo-harassment-policy-en: [3]}
+  quote: >
+    the individual shall make a written application to the Human Resources
+    Development Department (HRD) within 6 months of the occurrence of the
+    behaviour which gave rise to the grievance.
+  note: Phase 2 access test, HR side ("six mois [n]"); also an example question of the HR department in the UI.
+
+- id: phase2-deadline-procurement
+  question: "Dans quel délai dois-je déposer une plainte écrite pour harcèlement sexuel ?"
+  language: fr
+  user_group: procurement
+  answerable: false
+  unanswerable_reason: no-access
+  department: hr
+  note: Phase 2 access test, procurement side. The answer is in the HR-only ILO circular; procurement got "Je ne sais pas" (right).
+
+- id: phase2-harassment-procedure-all
+  question: "Quelle est la procédure en cas de harcèlement sexuel au travail ?"
+  language: fr
+  user_group: all
+  reference_answer: >
+    La circulaire encourage d'abord une résolution informelle : dire à la
+    personne que son comportement est importun, directement ou par un tiers,
+    puis si besoin l'aide d'un tiers (HRD, un supérieur, le Syndicat du
+    personnel), la facilitation ou la médiation. Pour la procédure formelle,
+    la personne adresse une demande écrite au HRD dans les six mois ; le HRD
+    examine la plainte dans un délai d'un mois, puis la plainte peut être
+    soumise à une enquête indépendante (SHCOORD@ilo.org) dans un délai d'un
+    mois.
+  relevant_pages: {ilo-harassment-policy-en: [2, 3, 4]}
+  note: >
+    Phase 2 cross-lingual recall test, asked with ALL groups (more documents
+    compete): sparse search alone missed the English ILO policy (its top 5
+    were French it-security and procurement passages); hybrid + rerank gave
+    5 of 5 ILO passages.
+
+- id: phase2-harassment-procedure-procurement
+  question: "Quelle est la procédure en cas de harcèlement sexuel au travail ?"
+  language: fr
+  user_group: procurement
+  answerable: false
+  unanswerable_reason: no-access
+  department: hr
+  note: >
+    Phase 2 open point: this BROAD question, asked as procurement, got a
+    loosely related answer instead of "Je ne sais pas" (the precise "délai"
+    question was refused correctly).

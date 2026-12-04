@@ -1,0 +1,754 @@
+# Synthetic test questions drafted by app.synth (qwen3:8b) on 2026-12-04. DRAFTS: review each one.
+# Set status to approved or rejected. You may edit question, reference_answer and the
+# pages/sections before approving. Check (rules in eval/README.md):
+#   - an employee could ask it, and it makes sense on its own;
+#   - reference_answer is right and complete according to the document (see quote);
+#   - pages: keep only the page(s) that hold the answer; a second document proposed
+#     "by similarity" must really contain the same rule (otherwise remove it);
+#   - unanswerable drafts: the user's own documents really do not answer it (see note).
+# Then run: uv run python -m app.testset check   (and build when all are decided)
+
+- id: syn-answer-01
+  status: pending
+  origin: synthetic
+  question: What happens if someone makes a false accusation of sexual harassment?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: Disciplinary sanctions will be applied if any proven false and malicious or vexatious accusations
+    of sexual harassment are made.
+  relevant_pages:
+    ilo-harassment-policy-en: [1]
+  quote: Any proven false and malicious or vexatious accusations of sexual harassment will be deemed to constitute
+    a violation of the above standards of conduct and disciplinary sanctions will be applied, as appropriate.
+  note: Written from chunk ilo-harassment-policy-en:1 (pp. 1-1).
+
+- id: syn-answer-02
+  status: pending
+  origin: synthetic
+  question: What are the rules for staff members when speaking to the media on behalf of the ITCILO?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: Staff members must speak on behalf of the Organization, avoid personal references and views,
+    and not use the media to further personal interests.
+  relevant_pages:
+    itcilo-conduct-en: [9, 10]
+  quote: 'If authorized to speak, We shall:  Consider ourselves as speaking on behalf of the Organization  Avoid
+    personal references and views  Not use the media to further personal interests.'
+  note: Written from chunk itcilo-conduct-en:18 (pp. 9-10).
+
+- id: syn-answer-03
+  status: pending
+  origin: synthetic
+  question: What types of verbal conduct are considered sexual harassment?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: Verbal conduct of a sexual nature includes unwelcome verbal advances, sexually oriented comments
+    about physical appearance, requests for sexual favours, continued suggestions for private social activity after
+    it has been made clear such requests are unwelcome, jokes of a sexual nature, offensive flirtation, lewd remarks,
+    comments on a person’s sexual orientation, or expressions of sexual interest addressed directly to the person.
+  relevant_pages:
+    ilo-harassment-policy-en: [1, 2]
+  quote: Verbal conduct of a sexual nature may include unwelcome verbal advances, sexually oriented comments about
+    physical appearance, requests for sexual favours and continued suggestions for private social activity after
+    it has been made clear that such requests and suggestions are unwelcome. Offensive verbal conduct could also
+    include jokes of a sexual nature, offensive flirt, or lewd remarks, comments on a person’s sexual orientation,
+    or remarks of a sexual nature, such as expressions of sexual interest that are addressed directly to the person.
+  note: Written from chunk ilo-harassment-policy-en:2 (pp. 1-2).
+
+- id: syn-answer-04
+  status: pending
+  origin: synthetic
+  question: What information must staff maintain as confidential according to the ITCILO principles?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: Staff must maintain confidential all information related to colleagues, workplace processes
+    and projects, and other workplace matters unless authorized or the information is already public.
+  relevant_pages:
+    itcilo-conduct-en: [9]
+  quote: 'We shall:  Maintain confidential all information related to colleagues  Maintain confidential all information
+    related to workplace processes and projects  Maintain confidential all other information related to workplace
+    matters.'
+  note: Written from chunk itcilo-conduct-en:17 (pp. 9-9).
+
+- id: syn-answer-05
+  status: pending
+  origin: synthetic
+  question: Quels sont les sanctions possibles pour un cas prouvé de harcèlement sexuel ?
+  language: fr
+  user_group: hr
+  answerable: true
+  reference_answer: Les sanctions possibles incluent un avertissement, une réprimande, une censure, un licenciement
+    et un licenciement immédiat, en fonction de la gravité du cas.
+  relevant_pages:
+    ilo-harassment-policy-en: [2, 3]
+  quote: Proven cases of sexual harassment will be subject to any one of the sanctions (warning, reprimand, censure,
+    discharge and summary dismissal) provided for in Chapter XII (Discipline) of the Staff Regulations as appropriate
+    in accordance with the gravity of the case (former paragraph 10).
+  note: Written from chunk ilo-harassment-policy-en:4 (pp. 2-3).
+
+- id: syn-answer-06
+  status: pending
+  origin: synthetic
+  question: What should I do if I have a personal relationship that might cause a conflict of interest with a colleague?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: You should report the situation to your supervisor and resolve the conflict of interest immediately.
+  relevant_pages:
+    itcilo-conduct-en: [7, 8]
+  quote: 'Should we find ourselves in a relationship with a colleague, other person or family member which we consider
+    may raise a conflict of interest, We shall: Report this to the supervisor and resolve this conflict of interest
+    immediately.'
+  note: Written from chunk itcilo-conduct-en:14 (pp. 7-8).
+
+- id: syn-answer-07
+  status: pending
+  origin: synthetic
+  question: How long does an individual have to submit a formal grievance after the behavior occurs?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: An individual has six months from the occurrence of the behavior to submit a formal grievance.
+  relevant_pages:
+    ilo-harassment-policy-en: [3, 4]
+  quote: In order to initiate a formal grievance procedure, the individual shall make a written application to the
+    Human Resources Development Department (HRD) within 6 months of the occurrence of the behaviour which gave rise
+    to the grievance.
+  note: Written from chunk ilo-harassment-policy-en:5 (pp. 3-4).
+
+- id: syn-answer-08
+  status: pending
+  origin: synthetic
+  question: Can ITCILO staff do outside work without permission?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: No, ITCILO staff must get prior authorization before engaging in any outside activity, whether
+    paid or unpaid.
+  relevant_pages:
+    itcilo-conduct-en: [11]
+  quote: It is improper for ITCILO staff to engage in any outside activity, whether remunerated or not, without
+    prior authorization, if required.
+  note: Written from chunk itcilo-conduct-en:21 (pp. 11-11).
+
+- id: syn-answer-09
+  status: pending
+  origin: synthetic
+  question: What is the policy of the Office regarding harassment in the workplace?
+  language: en
+  user_group: hr
+  answerable: true
+  reference_answer: The policy is that every person has the right to be treated with dignity and respect and to
+    be free from all forms of harassment in the workplace.
+  relevant_pages:
+    ilo-harassment-policy-en: [1]
+  quote: It is the policy of this Office that every person has the right to be treated with dignity and respect
+    and to be free from all forms of harassment in the workplace.
+  note: Written from chunk ilo-harassment-policy-en:0 (pp. 1-1).
+
+- id: syn-answer-10
+  status: pending
+  origin: synthetic
+  question: What information should be included in the inventory of privileged accounts?
+  language: en
+  user_group: it-security
+  answerable: true
+  reference_answer: The inventory should include users with administrator accounts, users with access to top managers'
+    work folders, and users on unmanaged workstations.
+  relevant_pages:
+    anssi-hygiene-en: [11, 12, 13]
+    anssi-hygiene-fr: [11, 12, 13]
+  quote: '>> users with an administrator account or higher rights than those of a standard user in the information
+    system; >> users with rights enough to access the work folders of top managers or all users; >> users using
+    an unmanaged workstation which is not subject to the security measures detailed in the general security policy
+    of the organization.'
+  note: 'Written from chunk anssi-hygiene-en:7 (pp. 11-13). Second source proposed by similarity (0.86): anssi-hygiene-fr:8.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-11
+  status: pending
+  origin: synthetic
+  question: Quelles données doivent être stockées sur les matériels nomades pour assurer leur confidentialité ?
+  language: fr
+  user_group: it-security
+  answerable: true
+  reference_answer: Seules les données préalablement chiffrées doivent être stockées sur l’ensemble des matériels
+    nomades.
+  relevant_pages:
+    anssi-hygiene-fr: [43, 44, 45]
+    anssi-hygiene-en: [44, 45]
+  quote: Il faut donc ne stocker que des données préalablement chiffrées sur l’ensemble des matériels nomades (ordinateurs
+    portables, ordiphones, clés USB, disques durs externes, etc.) afin de préserver leur confidentialité.
+  note: 'Written from chunk anssi-hygiene-fr:38 (pp. 43-45). Second source proposed by similarity (0.82): anssi-hygiene-en:34.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-12
+  status: pending
+  origin: synthetic
+  question: Who is responsible for filing a complaint in the case of a ransomware attack?
+  language: en
+  user_group: it-security
+  answerable: true
+  reference_answer: The complaint must be filed in the name of the entity, and if a collaborator is handling it,
+    they need a power of attorney signed by a legal representative.
+  relevant_pages:
+    anssi-ransomware-fr: [17]
+  quote: Le dépôt de plainte doit être réalisé au nom de l’entité. Si l’opération est confiée à un collaborateur,
+    il sera nécessaire de préparer une délégation de pouvoir pour cette personne, signée par un représentant légal
+    de la personne morale afin de permettre le dépôt de plainte.
+  note: Written from chunk anssi-ransomware-fr:31 (pp. 17-17).
+
+- id: syn-answer-13
+  status: pending
+  origin: synthetic
+  question: What should be done with network sockets in public areas to prevent unauthorized access?
+  language: en
+  user_group: it-security
+  answerable: true
+  reference_answer: Network sockets in public areas should be restricted or deactivated to prevent easy access by
+    hackers.
+  relevant_pages:
+    anssi-hygiene-en: [37]
+    anssi-hygiene-fr: [36, 37]
+  quote: Finally, the network sockets in areas open to the public (meeting room, reception hall, corridors, etc.)
+    must be restricted or deactivated in order to stop a hacker easily gaining access to the company’s network.
+  note: 'Written from chunk anssi-hygiene-en:29 (pp. 37-37). Second source proposed by similarity (0.86): anssi-hygiene-fr:32.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-14
+  status: pending
+  origin: synthetic
+  question: Quelles solutions sécurisées sont recommandées pour protéger les mots de passe stockés sur les systèmes
+    ?
+  language: fr
+  user_group: it-security
+  answerable: true
+  reference_answer: Les solutions sécurisées recommandées sont l’utilisation d’un coffre-fort numérique et le recours
+    à des mécanismes de chiffrement.
+  relevant_pages:
+    anssi-hygiene-fr: [19, 20]
+    anssi-hygiene-en: [19, 20]
+  quote: C’est pourquoi ils doivent impérativement être protégés au moyen de solutions sécurisées au premier rang
+    desquelles figurent l’utilisation d’un coffre-fort numérique et le recours à des mécanismes de chiffrement.
+  note: 'Written from chunk anssi-hygiene-fr:14 (pp. 19-20). Second source proposed by similarity (0.85): anssi-hygiene-en:13.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-15
+  status: pending
+  origin: synthetic
+  question: What happened to the CHU's systems on November 15, 2019?
+  language: en
+  user_group: it-security
+  answerable: true
+  reference_answer: On November 15, 2019, the CHU's systems were encrypted by ransomware after an internal employee
+    reported an access rights issue.
+  relevant_pages:
+    anssi-ransomware-fr: [5]
+  quote: 'Le 15 novembre 2019, à la veille du week-end, un interne des services d’urgence signale un problème de
+    droits d’accès à une application métier. Peu après, la DSI constate le chiffrement d’une grande partie des postes
+    de travail et serveurs du CHU. Très vite, le diagnostic tombe : c’est un rançongiciel.'
+  note: Written from chunk anssi-ransomware-fr:7 (pp. 5-5).
+
+- id: syn-answer-16
+  status: pending
+  origin: synthetic
+  question: What is the purpose of the ANSSI Guideline for a healthy information system?
+  language: en
+  user_group: it-security
+  answerable: true
+  reference_answer: The purpose of the guideline is to help organizations strengthen their information system security
+    through 42 measures, thereby maximizing the security of their information systems.
+  relevant_pages:
+    anssi-hygiene-en: [1, 2, 3, 4]
+    anssi-hygiene-fr: [1, 2, 3]
+  quote: Although the purpose of this guide is not information security as such, applying the proposed measures
+    maximises the security of the information system, the information cradle of your organization.
+  note: 'Written from chunk anssi-hygiene-en:0 (pp. 1-4). Second source proposed by similarity (0.86): anssi-hygiene-fr:0.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-17
+  status: pending
+  origin: synthetic
+  question: Quels sont les trois types d'approches recommandés pour maîtriser les risques associés à un système
+    d'information ?
+  language: fr
+  user_group: it-security
+  answerable: true
+  reference_answer: Les trois types d'approches recommandés sont le recours aux bonnes pratiques de sécurité informatique,
+    une analyse de risques systématique fondée sur les retours d’expérience des utilisateurs, et une gestion structurée
+    des risques formalisée par une méthodologie dédiée.
+  relevant_pages:
+    anssi-hygiene-fr: [57, 58, 59]
+    anssi-hygiene-en: [57, 58, 59]
+  quote: 'Trois types d’approches peuvent être envisagés pour maîtriser les risques associés à son système d’information
+    : >> le recours aux bonnes pratiques de sécurité informatique ; >> une analyse de risques systématique fondée
+    sur les retours d’expérience des utilisateurs ; >> une gestion structurée des risques formalisée par une méthodologie
+    dédiée.'
+  note: 'Written from chunk anssi-hygiene-fr:51 (pp. 57-59). Second source proposed by similarity (0.80): anssi-hygiene-en:45.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-18
+  status: pending
+  origin: synthetic
+  question: What information should be provided when filing a complaint about a ransomware attack?
+  language: en
+  user_group: it-security
+  answerable: true
+  reference_answer: When filing a complaint, you should provide details of the incident, locations of infected devices,
+    security logs, technical analysis of the attack, encrypted file samples, preserved system disks, cybercriminal
+    contact information, ransom note, and witness details.
+  relevant_pages:
+    anssi-ransomware-fr: [17]
+  quote: 'Les éléments suivants peuvent être demandés ou pourront être recherchés dans le cadre de l’enquête. En
+    fonction du profil de votre entité, ils peuvent diverger : ▶ le détail et la chronologie des événements relatant
+    l’incident (la main courante), notamment la date de la demande de rançon et les faits constatés ; ▶ les emplacements
+    des appareils potentiellement infectés ; ▶ les journaux de sécurité associés à l’incident ; ▶ l’analyse technique
+    de l’attaque ; ▶ la collecte d’échantillons de fichiers chiffrés ; ▶ la préservation des supports ou des machines
+    (quand c’est possible) sur lesquels le rançongiciel s’est exécuté (disque système) ; ▶ les adresses de messagerie
+    électronique et adresses de cryptomonnaie fournies par les cybercriminels ; ▶ le texte de demande de rançon
+    ; ▶ les coordonnées des témoins de l’incident.'
+  note: Written from chunk anssi-ransomware-fr:30 (pp. 17-17).
+
+- id: syn-answer-19
+  status: pending
+  origin: synthetic
+  question: Who is responsible for preparing the probity report after a contract is awarded?
+  language: en
+  user_group: procurement
+  answerable: true
+  reference_answer: The Probity Auditor is responsible for preparing the probity report after the Borrower has decided
+    to award the contract.
+  relevant_pages:
+    wb-procurement-regs-en: [128]
+  quote: When the Borrower has made the decision to award the contract, the Probity Auditor shall prepare a probity
+    report.
+  note: Written from chunk wb-procurement-regs-en:245 (pp. 128-128).
+
+- id: syn-answer-20
+  status: pending
+  origin: synthetic
+  question: Quel est le montant minimum de l’indemnité payable au titre de l’assurance transport pour les Fournitures
+    et les marchés à responsabilité unique ?
+  language: fr
+  user_group: procurement
+  answerable: true
+  reference_answer: L’indemnité payable au titre de l’assurance transport se monte au minimum à 110 % du prix CIP
+    des Fournitures à importer.
+  relevant_pages:
+    wb-procurement-regs-en: [114]
+  relevant_sections:
+    wb-procurement-regs-fr: [Annex IX. Contract Conditions in International Competitive Procurement]
+  quote: l’indemnité payable au titre de l’assurance transport se montera au minimum à 110 % (cent dix pour cent)
+    du prix CIP des Fournitures à importer
+  note: 'Written from chunk wb-procurement-regs-fr:197 (section ''Annex IX. Contract Conditions in International
+    Competitive Procurement''). Second source proposed by similarity (0.81): wb-procurement-regs-en:219. Check it
+    holds the same rule, else remove it.'
+
+- id: syn-answer-21
+  status: pending
+  origin: synthetic
+  question: Quelle est la durée maximale pour que le Borrower réponde à une plainte concernant la transmission de
+    l'intention d'attribuer le contrat ?
+  language: fr
+  user_group: procurement
+  answerable: true
+  reference_answer: Le Borrower doit répondre à la plainte dans un délai maximum de quinze (15) jours ouvrables
+    à partir de la date de réception de la plainte.
+  relevant_pages:
+    wb-procurement-regs-en: [90]
+  quote: The Borrower shall respond not later than fifteen (15) Business Days from the date of receipt of Complaint.
+  note: Written from chunk wb-procurement-regs-en:179 (pp. 90-90).
+
+- id: syn-answer-22
+  status: pending
+  origin: synthetic
+  question: Peut-on engager un Consultant pour une mission qui crée un conflit d’intérêts avec une autre mission
+    qu’il a déjà réalisée ?
+  language: fr
+  user_group: procurement
+  answerable: true
+  reference_answer: Non, un Consultant ne peut pas être engagé pour une mission qui crée un conflit d’intérêts avec
+    une autre de ses missions.
+  relevant_sections:
+    wb-procurement-regs-fr: [Conflits d’intérêts]
+  quote: Aucun Consultant (y compris le personnel et les sous-consultants à son service) ni aucun prestataire affilié
+    [...] ne peut être engagé pour une mission qui, par sa nature, crée un conflit d’intérêts avec une autre de
+    ses missions ;
+  note: Written from chunk wb-procurement-regs-fr:28 (section 'Conflits d’intérêts').
+
+- id: syn-answer-23
+  status: pending
+  origin: synthetic
+  question: What happens if a debriefing request is submitted after the three-business-day deadline?
+  language: en
+  user_group: procurement
+  answerable: true
+  reference_answer: Requests for debriefing received outside the three (3) Business Day deadline shall not lead
+    to an extension of the Standstill Period.
+  relevant_pages:
+    wb-procurement-regs-en: [52]
+  quote: Requests for debriefing received outside the three (3) Business Day deadline shall not lead to an extension
+    of the Standstill Period.
+  note: Written from chunk wb-procurement-regs-en:97 (pp. 52-52).
+
+- id: syn-answer-24
+  status: pending
+  origin: synthetic
+  question: Quelles sont les conditions pour que les entreprises éligibles participent à une procédure de mise en
+    concurrence ouverte au plan ?
+  language: fr
+  user_group: procurement
+  answerable: true
+  reference_answer: Les entreprises éligibles de tout pays peuvent concourir, à condition qu'elles déposent un agrément
+    signé confirmant leur conformité aux Directives de la Banque contre la corruption.
+  relevant_sections:
+    wb-procurement-regs-fr: [Procédures nationales de passation des marchés]
+  quote: les entreprises éligibles de tout pays peuvent concourir ; le dossier d’Appel d’Offres/ à Propositions
+    oblige le Soumissionnaire/Proposant présentant une Offre/Proposition à déposer un agrément signé, qui sera joint
+    à tout contrat éventuel, pour confirmer qu’il applique et respecte les Directives de la Banque pour la lutte
+    contre la corruption,
+  note: Written from chunk wb-procurement-regs-fr:43 (section 'Procédures nationales de passation des marchés').
+
+- id: syn-answer-25
+  status: pending
+  origin: synthetic
+  question: Quel est le délai requis avant la soumission d'une offre pour que les changements de lois ou régulations
+    puissent affecter le prix du contrat ?
+  language: fr
+  user_group: procurement
+  answerable: true
+  reference_answer: Le délai requis est de vingt-huit (28) jours avant la date de soumission de la proposition.
+  relevant_pages:
+    wb-procurement-regs-en: [113]
+  quote: if after 28 days prior to the date of Bid/Proposal submission, that subsequently affects the contract completion
+    period/delivery date and/or the contract price.
+  note: Written from chunk wb-procurement-regs-en:218 (pp. 113-113).
+
+- id: syn-answer-26
+  status: pending
+  origin: synthetic
+  question: What must the Borrower include in the SPMPD to ensure optimal resource use?
+  language: en
+  user_group: procurement
+  answerable: true
+  reference_answer: The SPMPD must indicate how market procurement activities support the project's development
+    objectives and achieve the best Optimization of Resources (OdR) within a risk-based approach.
+  relevant_sections:
+    wb-procurement-regs-fr: [Annex V. Project Procurement Strategy for Development]
+  quote: La SPMPD doit indiquer comment les activités de passation de marchés soutiennent les objectifs de développement
+    du projet et permettent d'obtenir la meilleure Optimisation des Ressources (OdR) dans le cadre d'une approche
+    fondée sur les risques.
+  note: Written from chunk wb-procurement-regs-fr:171 (section 'Annex V. Project Procurement Strategy for Development').
+
+- id: syn-answer-27
+  status: pending
+  origin: synthetic
+  question: What is the process for opening financial proposals during the BAFO selection method?
+  language: en
+  user_group: procurement
+  answerable: true
+  reference_answer: Financial proposals are opened in the presence of a Probity Auditor, and this is not a public
+    opening.
+  relevant_pages:
+    wb-procurement-regs-en: [129]
+  quote: Financial Proposals opened in presence of Probity Auditor (not a public opening)
+  note: Written from chunk wb-procurement-regs-en:246 (pp. 129-129).
+
+- id: syn-answer-28
+  status: pending
+  origin: synthetic
+  question: Quels sont les mesures que doit prendre un bénéficiaire des fonds du Banque pour prévenir la fraude
+    et la corruption ?
+  language: fr
+  user_group: public
+  answerable: true
+  reference_answer: Il doit prendre toutes les mesures appropriées pour prévenir la fraude et la corruption, notamment
+    en adoptant des pratiques fiduciaires et administratives et en assurant que tous ses représentants reçoivent
+    une copie des lignes directrices.
+  relevant_pages:
+    wb-anticorruption-en: [5, 6]
+    wb-anticorruption-guide-fr: [31, 32]
+  quote: 'take all appropriate measures to prevent Fraud and Corruption by its representatives (if any) in connection
+    with the use of Loan proceeds, including (but not limited to): (i) adopting appropriate fiduciary and administrative
+    practices and institutional arrangements to ensure that the proceeds of the Loan are used only for the purposes
+    for which the Loan was granted, and (ii) ensuring that all its representatives receive a copy of these Guidelines
+    and are made aware of its contents;'
+  note: 'Written from chunk wb-anticorruption-en:9 (pp. 5-6). Second source proposed by similarity (0.83): wb-anticorruption-guide-fr:31.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-29
+  status: pending
+  origin: synthetic
+  question: Qui est considéré comme l'Emprunteur lorsqu'une Entité exécute une partie d'un projet ?
+  language: fr
+  user_group: public
+  answerable: true
+  reference_answer: L'Emprunteur inclut l'Entité chargée de l'exécution du Projet, telle que définie dans l'Accord
+    de Prêt.
+  relevant_pages:
+    wb-anticorruption-guide-fr: [23, 24]
+  quote: Dans ces circonstances, le terme « Emprunteur » inclut l’Entité chargée de l’exécution du Projet, telle
+    que définie dans l’Accord de Prêt.
+  note: Written from chunk wb-anticorruption-guide-fr:23 (pp. 23-24).
+
+- id: syn-answer-30
+  status: pending
+  origin: synthetic
+  question: What is the purpose of the World Bank Anti-Corruption Guidelines?
+  language: en
+  user_group: public
+  answerable: true
+  reference_answer: The purpose of the guidelines is to prevent and combat fraud and corruption in projects financed
+    by IBRD loans and IDA credits and grants.
+  relevant_pages:
+    wb-anticorruption-en: [2]
+    wb-anticorruption-guide-fr: [21, 22]
+  quote: GUIDELINES On Preventing and Combating Fraud and Corruption in Projects Financed by IBRD Loans and IDA
+    Credits and Grants Dated October 15, 2006 and Revised in January 2011 and as of July 1, 2016
+  note: 'Written from chunk wb-anticorruption-en:1 (pp. 2-2). Second source proposed by similarity (0.88): wb-anticorruption-guide-fr:20.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-31
+  status: pending
+  origin: synthetic
+  question: What is considered a bribe under the World Bank's anti-corruption guidelines?
+  language: en
+  user_group: public
+  answerable: true
+  reference_answer: A bribe is defined as offering, giving, soliciting, or accepting any advantage to improperly
+    influence the action of another party.
+  relevant_pages:
+    wb-anticorruption-guide-fr: [6]
+  quote: Un acte de corruption consiste à offrir, donner, solliciter ou accepter, directement ou indirectement,
+    un quelconque avantage en vue d’influencer indûment l’action d’une autre partie.
+  note: Written from chunk wb-anticorruption-guide-fr:7 (pp. 6-6).
+
+- id: syn-answer-32
+  status: pending
+  origin: synthetic
+  question: Who is considered a recipient of Loan proceeds according to the World Bank Anti-Corruption Guidelines?
+  language: en
+  user_group: public
+  answerable: true
+  reference_answer: Recipients of Loan proceeds include the Borrower, end users, fiscal agents responsible for depositing
+    or transferring Loan proceeds, and anyone who takes or influences decisions about the use of Loan proceeds.
+  relevant_pages:
+    wb-anticorruption-en: [3]
+    wb-anticorruption-guide-fr: [24, 25]
+  quote: These Guidelines apply to the Borrower and all other persons or entities which either receive Loan proceeds
+    for their own use (e.g., “end users”), persons or entities such as fiscal agents which are responsible for the
+    deposit or transfer of Loan proceeds (whether or not they are beneficiaries of such proceeds), and persons or
+    entities which take or influence decisions regarding the use of Loan proceeds. All such persons and entities
+    are referred to in these Guidelines as “recipients of Loan proceeds”, whether or not they are in physical possession
+    of such proceeds.
+  note: 'Written from chunk wb-anticorruption-en:4 (pp. 3-3). Second source proposed by similarity (0.85): wb-anticorruption-guide-fr:24.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-33
+  status: pending
+  origin: synthetic
+  question: Quelles mesures peut prendre la Banque en cas de fraude ou de corruption par un bénéficiaire des fonds
+    du Prêt ?
+  language: fr
+  user_group: public
+  answerable: true
+  reference_answer: La Banque a le droit d'imposer des sanctions, notamment la déclaration d'inéligibilité de la
+    personne concernée pour recevoir des fonds ou participer au projet.
+  relevant_pages:
+    wb-anticorruption-guide-fr: [33, 34]
+    wb-anticorruption-en: [6, 7]
+  quote: 'la Banque a le droit : a) d’imposer des sanctions à tout bénéficiaire de fonds du Prêt13 autre que l''État
+    membre14 [...] lesdites sanctions couvrent (sans toutefois s''y limiter) la déclaration de l’inéligibilité de
+    la personne physique ou morale à recevoir des fonds...'
+  note: 'Written from chunk wb-anticorruption-guide-fr:33 (pp. 33-34). Second source proposed by similarity (0.85):
+    wb-anticorruption-en:11. Check it holds the same rule, else remove it.'
+
+- id: syn-answer-34
+  status: pending
+  origin: synthetic
+  question: Can the Bank ban someone from working on a project it funds if they are found to have committed fraud?
+  language: en
+  user_group: public
+  answerable: true
+  reference_answer: Yes, the Bank can ban an individual or entity from participating in a Bank-financed project
+    if they are found to have engaged in fraud and corruption.
+  relevant_pages:
+    wb-anticorruption-en: [6, 7]
+    wb-anticorruption-guide-fr: [34, 35]
+  quote: the Bank has the right to sanction... declaring such individual or entity ineligible publicly... to be
+    awarded a Bank-financed contract; (ii) to benefit from a Bank-financed contract, financially or otherwise...
+    (iii) to otherwise participate in the preparation or implementation of the project... if at any time the Bank
+    determines that such individual or entity has engaged in Fraud and Corruption in connection with the use of
+    Loan proceeds;
+  note: 'Written from chunk wb-anticorruption-en:11 (pp. 6-7). Second source proposed by similarity (0.86): wb-anticorruption-guide-fr:34.
+    Check it holds the same rule, else remove it.'
+
+- id: syn-answer-35
+  status: pending
+  origin: synthetic
+  question: Quelles obligations un bénéficiaire des fonds du Prêt a-t-il envers la Banque en cas d'allégation de
+    fraude ou de corruption ?
+  language: fr
+  user_group: public
+  answerable: true
+  reference_answer: Il doit informer immédiatement la Banque de toute allégation de fraude et de corruption et coopérer
+    pleinement avec ses représentants lors d'une enquête.
+  relevant_pages:
+    wb-anticorruption-guide-fr: [31, 32]
+    wb-anticorruption-en: [5, 6]
+  quote: informe immédiatement la Banque de toute allégation de fraude et de corruption dans le cadre de l'utilisation
+    des fonds du Prêt qui est portée à son attention ; coopère pleinement avec les représentants de la Banque à
+    toute enquête portant sur des allégations de fraude de corruption dans le cadre de l'utilisation des fonds du
+    Prêt ;
+  note: 'Written from chunk wb-anticorruption-guide-fr:31 (pp. 31-32). Second source proposed by similarity (0.83):
+    wb-anticorruption-en:9. Check it holds the same rule, else remove it.'
+
+- id: syn-answer-36
+  status: pending
+  origin: synthetic
+  question: Quels sont les éléments que le bénéficiaire doit inclure dans ses accords avec les bénéficiaires des
+    fonds de prêt ?
+  language: fr
+  user_group: public
+  answerable: true
+  reference_answer: Le bénéficiaire doit inclure des dispositions telles que la conformité avec le paragraphe 10,
+    l'autorisation d'audit par la Banque, la possibilité de résiliation anticipée en cas d'inéligibilité, et la
+    restitution des montants liés à la fraude ou à la corruption.
+  relevant_pages:
+    wb-anticorruption-en: [5]
+    wb-anticorruption-guide-fr: [29, 30]
+  quote: include such provisions in its agreements with each recipient of Loan proceeds as the Bank may require
+    to give full effect to these Guidelines, including (but not limited to) provisions (i) requiring such recipient
+    to abide by paragraph 10 below; (ii) requiring such recipient to permit the Bank to inspect all accounts, records
+    and other documents relating to the project required to be maintained pursuant to the Legal Agreement, and to
+    have them audited by, or on behalf of, the Bank; (iii) providing for the early termination or suspension by
+    the Borrower of the agreement if such recipient is declared ineligible by the Bank under paragraph 11 below;
+    and (iv) requiring restitution by such recipient of any amount of the loan with respect to which Fraud and Corruption
+    has occurred;
+  note: 'Written from chunk wb-anticorruption-en:8 (pp. 5-5). Second source proposed by similarity (0.84): wb-anticorruption-guide-fr:29.
+    Check it holds the same rule, else remove it.'
+- {id: syn-absent-01, status: pending, origin: synthetic, question: 'What is the minimum duration of the probationary
+    period for new staff members at the ITCILO?', language: en, user_group: hr, answerable: false, unanswerable_reason: not-in-corpus,
+  department: hr, note: 'Nearest passages (check they do not answer it): itcilo-conduct-en p. 4: TO WHOM THE PRINCIPLES
+    APPLY They apply to all staff members under any terms of engagement. PRINCIPLES OF CONDUCT FOR STAFF OF THE
+    ITCILO 4 OFFICE OF ... | itcilo-conduct-en p. 11: OUTSIDE ACTIVITIES PRINCIPLES PRINCIPLE 10 The ITCILO encourages
+    its staff to undertake outside activities that are beneficial for the enhancement of ... | itcilo-conduct-en
+    p. 3: PRINCIPLES OF CONDUCT FOR STAFF OF THE INTERNATIONAL TRAINING CENTRE OF THE INTERNATIONAL LABOUR ORGANIZATION
+    Service with the International Training ...'}
+- {id: syn-absent-02, status: pending, origin: synthetic, question: 'Quel est le nombre total d''employés travaillant
+    au sein du ITCILO ?', language: fr, user_group: hr, answerable: false, unanswerable_reason: not-in-corpus, department: hr,
+  note: 'Nearest passages (check they do not answer it): itcilo-conduct-en p. 11: OUTSIDE ACTIVITIES PRINCIPLES
+    PRINCIPLE 10 The ITCILO encourages its staff to undertake outside activities that are beneficial for the enhancement
+    of ... | itcilo-conduct-en p. 4: TO WHOM THE PRINCIPLES APPLY They apply to all staff members under any terms
+    of engagement. PRINCIPLES OF CONDUCT FOR STAFF OF THE ITCILO 4 OFFICE OF ... | itcilo-conduct-en p. 7: Integrity
+    We shall:  Show loyalty to the ITCILO and to the UN system  Report any breach of the Organization’s rules
+    or regulations to the appropriat...'}
+- {id: syn-absent-03, status: pending, origin: synthetic, question: 'What is the recommended maximum length for
+    a password according to the ANSSI guidelines?', language: en, user_group: it-security, answerable: false, unanswerable_reason: not-in-corpus,
+  department: it-security, note: 'Nearest passages (check they do not answer it): anssi-hygiene-en p. 18: Set and
+    verify rules for the choice and size of passwords /Standard ANSSI sets out a collection of rules and best practices
+    in terms of the choice and... | anssi-hygiene-en p. 68: ANSSI, Recommandations de sécurité relatives aux mots
+    de passe (Security recommendations relating to passwords), technical note, June 2012 www.ssi.gou... | anssi-hygiene-fr
+    p. 18: Définir et vérifier des règles de choix et de dimensionnement des mots de passe /Standard L’ANSSI énonce
+    un ensemble de règles et de bonnes pratiques ...'}
+- {id: syn-absent-04, status: pending, origin: synthetic, question: 'Quel est le nombre total de mesures proposées
+    dans le guide d''hygiène informatique de l''ANSSI ?', language: fr, user_group: it-security, answerable: false,
+  unanswerable_reason: not-in-corpus, department: it-security, note: 'Nearest passages (check they do not answer
+    it): anssi-hygiene-fr p. 1: GUIDE D’HYGIÈNE INFORMATIQUE RENFORCER LA SÉCURITÉ DE SON SYSTÈME D’INFORMATION
+    EN 42 MESURES AVANT-PROPOS Paru en janvier 2013 dans sa première versi... | anssi-hygiene-fr p. 5: Cependant,
+    nous vous conseillons d’utiliser ce guide comme base pour définir un plan d’actions : 1. Commencez par établir
+    un état des lieux pour chacu... | anssi-hygiene-fr p. 3: La sécurité n’est plus une option. À ce titre, les
+    enjeux de sécurité numérique doivent se rapprocher des préoccupations économiques, stratégiques ou ...'}
+- {id: syn-absent-05, status: pending, origin: synthetic, question: 'What is the maximum duration allowed for a
+    credit-bail agreement under the Règlement de passation des marchés?', language: en, user_group: procurement,
+  answerable: false, unanswerable_reason: not-in-corpus, department: procurement, note: 'Nearest passages (check
+    they do not answer it): wb-procurement-regs-fr section ''Crédit-bail'': Crédit-bail Le crédit-bail peut être
+    une formule appropriée lorsqu’il présente des avantages économiques et/ou opérationnels pour l’Emprunteur (p.
+    ex.... | wb-procurement-regs-fr section '''': Notre vision : « La passation des marchés dans les opérations
+    de financement de projets d’investissement (FPI) aide les Emprunteurs à optimiser les re... | wb-procurement-regs-fr
+    section '''': Il prend fin le dernier jour de la période de garantie. Règlement de Passation des Marchés | Le
+    Règlement de Passation des Marchés de la Banque mondia...'}
+- {id: syn-absent-06, status: pending, origin: synthetic, question: 'Quel est le délai maximum pour notifier l''intention
+    d''attribuer un marché selon les règles de passation des marchés ?', language: fr, user_group: procurement,
+  answerable: false, unanswerable_reason: not-in-corpus, department: procurement, note: 'Nearest passages (check
+    they do not answer it): wb-procurement-regs-fr section ''Annex III. Procurement Related Complaints'': Notification
+    au Candidat, Soumissionnaire, Proposant ou Consultant du fondement de sa non-prise en considération pour un
+    marché, du rejet d’une soumis... | wb-procurement-regs-fr section ''Annex XIII. Competitive Dialogue'': Étape
+    7 : à ce stade de la procédure le Vérificateur de probité prépare son rapport, qui sera remis à l’Emprunteur
+    et une copie envoyée à la Banque. P... | wb-procurement-regs-fr section ''Avis d’Attribution de Marché/Contrat'':
+    Avis d’Attribution de Marché/Contrat Pour tous les marchés/contrats, qu’ils soient soumis à l’examen préalable
+    ou à l’examen a posteriori de la Banque...'}
+- {id: syn-absent-07, status: pending, origin: synthetic, question: 'What is the minimum number of employees required
+    to form a corruption investigation team within the World Bank?', language: en, user_group: public, answerable: false,
+  unanswerable_reason: not-in-corpus, department: public, note: 'Nearest passages (check they do not answer it):
+    wb-anticorruption-guide-fr p. 3: III) LA BANQUE MONDIALE ET LES SANCTIONS Depuis 1996, les Directives pour la
+    passation des marchés et les Directives pour la sélection des consultants... | wb-anticorruption-en p. 4: Definitions
+    of Practices Constituting Fraud and Corruption 7. These Guidelines address the following defined sanctionable
+    practices when engaged in by... | wb-anticorruption-en p. 7: Miscellaneous 12. The provisions of these Guidelines
+    do not limit any other rights, remedies18 or obligations of the Bank or the Borrower under the Le...'}
+- {id: syn-absent-08, status: pending, origin: synthetic, question: 'Quel est le montant maximum d''un prêt que
+    la Banque mondiale peut accorder à un seul pays dans un an ?', language: fr, user_group: public, answerable: false,
+  unanswerable_reason: not-in-corpus, department: public, note: 'Nearest passages (check they do not answer it):
+    wb-anticorruption-guide-fr p. 15: La Banque mondiale n''impose pas de sanctions aux gouvernements ou représentants
+    du gouvernement de ses États membres. Si des actes de fraude et de cor... | wb-procurement-regs-en p. 29: by
+    an act of compliance with a decision of the United Nations Security Council taken under Chapter VII of the Charter
+    of the United Nations, the Borro... | wb-anticorruption-guide-fr p. 23: Dans certains cas, un projet ou une
+    partie d’un projet est exécuté par une Entité chargée de l’exécution du Projet avec laquelle la Banque conclut
+    un ...'}
+- {id: syn-noaccess-01, status: pending, origin: constructed, question: 'What happens if someone makes a false accusation
+    of sexual harassment?', language: en, user_group: procurement, answerable: false, unanswerable_reason: no-access,
+  department: hr, note: 'Same question as syn-answer-01, whose answer is in ilo-harassment-policy-en (hr only).'}
+- {id: syn-noaccess-02, status: pending, origin: constructed, question: 'What information should be included in
+    the inventory of privileged accounts?', language: en, user_group: public, answerable: false, unanswerable_reason: no-access,
+  department: it-security, note: 'Same question as syn-answer-10, whose answer is in anssi-hygiene-en (it-security
+    only).'}
+- {id: syn-noaccess-03, status: pending, origin: constructed, question: 'Who is responsible for preparing the probity
+    report after a contract is awarded?', language: en, user_group: hr, answerable: false, unanswerable_reason: no-access,
+  department: procurement, note: 'Same question as syn-answer-19, whose answer is in wb-procurement-regs-en (procurement
+    only).'}
+- {id: syn-noaccess-04, status: pending, origin: constructed, question: 'What are the rules for staff members when
+    speaking to the media on behalf of the ITCILO?', language: en, user_group: procurement, answerable: false, unanswerable_reason: no-access,
+  department: hr, note: 'Same question as syn-answer-02, whose answer is in itcilo-conduct-en (hr only).'}
+- {id: syn-noaccess-05, status: pending, origin: constructed, question: 'Quelles données doivent être stockées sur
+    les matériels nomades pour assurer leur confidentialité ?', language: fr, user_group: public, answerable: false,
+  unanswerable_reason: no-access, department: it-security, note: 'Same question as syn-answer-11, whose answer is
+    in anssi-hygiene-fr (it-security only).'}
+- {id: syn-noaccess-06, status: pending, origin: constructed, question: 'Quel est le montant minimum de l’indemnité
+    payable au titre de l’assurance transport pour les Fournitures et les marchés à responsabilité unique ?', language: fr,
+  user_group: hr, answerable: false, unanswerable_reason: no-access, department: procurement, note: 'Same question
+    as syn-answer-20, whose answer is in wb-procurement-regs-fr (procurement only).'}
+- {id: syn-noaccess-07, status: pending, origin: constructed, question: 'What types of verbal conduct are considered
+    sexual harassment?', language: en, user_group: procurement, answerable: false, unanswerable_reason: no-access,
+  department: hr, note: 'Same question as syn-answer-03, whose answer is in ilo-harassment-policy-en (hr only).'}
+- {id: syn-noaccess-08, status: pending, origin: constructed, question: 'Who is responsible for filing a complaint
+    in the case of a ransomware attack?', language: en, user_group: public, answerable: false, unanswerable_reason: no-access,
+  department: it-security, note: 'Same question as syn-answer-12, whose answer is in anssi-ransomware-fr (it-security
+    only).'}
+- {id: syn-noaccess-09, status: pending, origin: constructed, question: 'Quelle est la durée maximale pour que le
+    Borrower réponde à une plainte concernant la transmission de l''intention d''attribuer le contrat ?', language: fr,
+  user_group: hr, answerable: false, unanswerable_reason: no-access, department: procurement, note: 'Same question
+    as syn-answer-21, whose answer is in wb-procurement-regs-en (procurement only).'}
+- {id: syn-noaccess-10, status: pending, origin: constructed, question: 'What information must staff maintain as
+    confidential according to the ITCILO principles?', language: en, user_group: procurement, answerable: false,
+  unanswerable_reason: no-access, department: hr, note: 'Same question as syn-answer-04, whose answer is in itcilo-conduct-en
+    (hr only).'}
+- {id: syn-broad-01, status: pending, origin: synthetic, question: 'What are the company''s policies and procedures
+    regarding sexual harassment?', language: en, user_group: procurement, answerable: false, unanswerable_reason: no-access,
+  department: hr, note: Broad question about ilo-harassment-policy-en (hr only). Check that the user's own documents
+    do not answer it.}
+- {id: syn-broad-02, status: pending, origin: synthetic, question: 'Quels sont les principes généraux qui régissent
+    le comportement des employés de l''ITCILO ?', language: fr, user_group: public, answerable: false, unanswerable_reason: no-access,
+  department: hr, note: Broad question about itcilo-conduct-en (hr only). Check that the user's own documents do
+    not answer it.}
+- {id: syn-broad-03, status: pending, origin: synthetic, question: 'What are the key steps to ensure the security
+    of an organization''s information system?', language: en, user_group: hr, answerable: false, unanswerable_reason: no-access,
+  department: it-security, note: Broad question about anssi-hygiene-en (it-security only). Check that the user's
+    own documents do not answer it.}
+- {id: syn-broad-04, status: pending, origin: synthetic, question: 'Quels sont les principaux mesures à prendre
+    pour sécuriser un système d''information au quotidien ?', language: fr, user_group: procurement, answerable: false,
+  unanswerable_reason: no-access, department: it-security, note: Broad question about anssi-hygiene-fr (it-security
+    only). Check that the user's own documents do not answer it.}
