@@ -1,27 +1,353 @@
-# Your test questions: 24 of them, hw-01 to hw-24 (eval/README.md says which ones,
-# the rules and two filled examples). Copy the block below for each question,
-# remove the "# " in front of its lines, fill it in, then run:
+# The student's test questions, hw-01 to hw-24 (eval/README.md: which ones, the
+# rules, the format). "origin: assisted": drafted with Claude from the source
+# documents, then checked by the student against the pages. Check with:
 #   uv run python -m app.testset check
 #
-# Answerable question (PDF documents: relevant_pages; the French DOCX: relevant_sections):
-#
-# - id: hw-01
-#   question: "..."
-#   language: fr                       # fr or en: the language of the question
-#   user_group: hr                     # hr, it-security, procurement or public
-#   reference_answer: >
-#     The answer, from the document's text, in the language of the question.
-#   relevant_pages: {doc-id: [12]}     # the PDF viewer's page number = the app's "p. 12"
-#   quote: >
-#     The sentence of the document that holds the answer (copied, any language).
-#
-# Unanswerable question:
-#
-# - id: hw-23
-#   question: "..."
-#   language: en
-#   user_group: procurement
-#   answerable: false
-#   unanswerable_reason: no-access     # or not-in-corpus
-#   department: hr                     # no-access: the department that has the answer
-#   note: Where the answer is, or why no document answers it.
+# A question may give relevant_pages (PDF documents) and relevant_sections (the
+# French DOCX) together: every document listed counts as a source.
+
+# ---------------- HR (3 FR, 2 EN; 3 on the ITCILO code) ----------------
+- id: hw-01
+  question: "Puis-je accepter un cadeau offert par une entreprise ?"
+  language: fr
+  user_group: hr
+  origin: assisted
+  reference_answer: >
+    Pas sans l'autorisation préalable du Directeur si le cadeau a plus qu'une
+    valeur symbolique : le principe 9 interdit d'accepter d'un gouvernement,
+    d'une entreprise ou d'une autre entité des cadeaux, faveurs, honneurs ou
+    rémunérations sans cette autorisation.
+  relevant_pages: {itcilo-conduct-en: [11]}
+  quote: >
+    Without prior authorization of the Director, we shall not accept from any
+    government, commercial firm or other entity any of the following, if more
+    than of nominal value
+
+- id: hw-02
+  question: "Ai-je le droit d'être membre d'un parti politique ?"
+  language: fr
+  user_group: hr
+  origin: assisted
+  reference_answer: >
+    Oui, on peut être membre d'un parti politique de son propre pays si ses
+    positions sont compatibles avec les valeurs de l'ITCILO et des Nations
+    Unies. Il faut exprimer ses opinions avec tact et discrétion, et ne pas
+    se présenter à une fonction politique, l'exercer, faire campagne ou
+    participer activement aux débats politiques.
+  relevant_pages: {itcilo-conduct-en: [11]}
+  quote: >
+    We are entitled to be members of a political party of our own country,
+    provided that its prevailing views and obligations are consistent with the
+    values of the ITCILO and the United Nations
+
+- id: hw-03
+  question: "Who can I contact for advice on an ethical question, and can they handle a misconduct report?"
+  language: en
+  user_group: hr
+  origin: assisted
+  reference_answer: >
+    The Ethics Officer gives advice on ethical issues (ethics@ilo.org). In
+    principle the Ethics Officer is not competent to receive reports of
+    misconduct; such reports are forwarded to the appropriate authority.
+  relevant_pages: {itcilo-conduct-en: [3]}
+  quote: >
+    the Ethics Officer is not competent to receive reports of misconduct.
+    Reports of misconduct received by the Ethics Officer are forwarded to the
+    appropriate authority.
+
+- id: hw-04
+  question: "Can an intern use the sexual harassment complaint procedures?"
+  language: en
+  user_group: hr
+  origin: assisted
+  reference_answer: >
+    Yes. Besides ILO officials, the Office allows job applicants and other
+    individuals with a contractual relationship with the Office, such as
+    interns, external collaborators and technical cooperation personnel, to
+    use the informal resolution and investigation procedures of Annex I.
+  relevant_pages: {ilo-harassment-policy-en: [3]}
+  quote: >
+    any other individuals with a contractual relationship with the Office,
+    such as interns, external collaborators and technical cooperation personnel.
+
+- id: hw-05
+  question: "Que dois-je noter si je pense être victime de harcèlement ?"
+  language: fr
+  user_group: hr
+  origin: assisted
+  reference_answer: >
+    Il faut prendre des notes écrites personnelles le plus tôt possible après
+    les faits : les dates, les lieux, une courte description de ce qui s'est
+    passé et les noms des témoins ou des personnes à qui l'on en a parlé.
+  relevant_pages: {ilo-harassment-policy-en: [2]}
+  quote: >
+    should make personal written notes of relevant events, as soon as possible
+    after the incident(s) has (have) occurred, noting date(s), place(s), a short
+    description of what happened and the names of any witnesses
+
+# ---------------- IT security (2 FR, 3 EN; 2 EN on the French ransomware guide) ----------------
+- id: hw-06
+  question: "Should we pay the ransom after a ransomware attack?"
+  language: en
+  user_group: it-security
+  origin: assisted
+  reference_answer: >
+    No. ANSSI recommends never paying the ransom: payment does not guarantee a
+    way to decrypt the data, it encourages the criminals to continue, and it
+    does not stop the organisation from being targeted again. Even with the
+    key, not all encrypted files can always be recovered.
+  relevant_pages: {anssi-ransomware-fr: [16]}
+  quote: >
+    Il est recommandé de ne jamais payer la rançon. Son paiement ne garantit
+    pas l'obtention d'un moyen de déchiffrement
+
+- id: hw-07
+  question: "If all the files on a computer have been encrypted by ransomware, should I turn it off?"
+  language: en
+  user_group: it-security
+  origin: assisted
+  reference_answer: >
+    Preferably not. Switching off the power can reduce the chances of finding
+    elements in memory that would help recover the files. If the machine
+    allows it, put it into hibernation instead, which stops the malware while
+    preserving the memory for later analysis.
+  relevant_pages: {anssi-ransomware-fr: [14]}
+  quote: >
+    il est donc recommandé d'activer la mise en veille prolongée afin de faire
+    cesser l'activité du programme malveillant tout en préservant la mémoire
+
+- id: hw-08
+  question: "Au nom de qui faut-il porter plainte après une attaque par rançongiciel, et que faut-il prévoir si un collaborateur s'en charge ?"
+  language: fr
+  user_group: it-security
+  origin: assisted
+  reference_answer: >
+    La plainte doit être déposée au nom de l'entité, auprès de la police ou de
+    la gendarmerie. Si un collaborateur s'en charge, il faut lui préparer une
+    délégation de pouvoir signée par un représentant légal de la personne morale.
+  relevant_pages: {anssi-ransomware-fr: [17]}
+  quote: >
+    Le dépôt de plainte doit être réalisé au nom de l'entité. Si l'opération
+    est confiée à un collaborateur, il sera nécessaire de préparer une
+    délégation de pouvoir
+
+- id: hw-09
+  question: "Peut-on protéger le Wi-Fi de l'entreprise avec un seul mot de passe partagé ?"
+  language: fr
+  user_group: it-security
+  origin: assisted
+  reference_answer: >
+    C'est déconseillé. Il faut privilégier un chiffrement robuste (WPA2, AES
+    CCMP) et une authentification centralisée. Si un mot de passe unique est
+    inévitable, il doit être complexe, son renouvellement doit être prévu et
+    il ne doit jamais être diffusé à des tiers non autorisés. Le Wi-Fi des
+    visiteurs doit être séparé de celui des équipements de l'entité.
+  relevant_pages: {anssi-hygiene-fr: [30], anssi-hygiene-en: [30]}
+  quote: >
+    La protection du réseau Wi-Fi par un mot de passe unique et partagé est
+    déconseillée.
+
+- id: hw-10
+  question: "I found a USB stick in the car park. Can I plug it into my work computer?"
+  language: en
+  user_group: it-security
+  origin: assisted
+  reference_answer: >
+    No. Connecting unknown USB sticks (for example found in a public area)
+    should be prohibited. Sticks whose origin is known but not their integrity
+    should be used as little as possible, or at least have their content
+    examined by the workstation's anti-virus.
+  relevant_pages: {anssi-hygiene-en: [24], anssi-hygiene-fr: [24]}
+  quote: >
+    It is advisable to prohibit the connection of unknown USB sticks (collected
+    in a public area for example)
+
+# ---------------- Procurement (3 FR from the DOCX, 2 EN) ----------------
+- id: hw-11
+  question: "How long is the Standstill Period after the Notification of Intention to Award?"
+  language: en
+  user_group: procurement
+  origin: assisted
+  reference_answer: >
+    Ten (10) Business Days after the transmission of the Notification of
+    Intention to Award, unless extended. The contract cannot be awarded before
+    or during it. No Standstill Period is required when only one bid was
+    submitted in an open competitive process, for direct selection, for
+    call-offs under a framework agreement, and in Emergency Situations.
+  relevant_pages: {wb-procurement-regs-en: [51]}
+  quote: >
+    The Standstill Period shall last ten (10) Business Days after such
+    transmission date
+
+- id: hw-12
+  question: "How much time does an unsuccessful bidder have to ask for a debriefing, and how fast must the Borrower give it?"
+  language: en
+  user_group: procurement
+  origin: assisted
+  reference_answer: >
+    The bidder has three (3) Business Days after receiving the Notification of
+    Intention to Award to request a debriefing in writing. The Borrower must
+    then provide it within five (5) Business Days; if it is later, the
+    Standstill Period is extended until five Business Days after the debriefing.
+  relevant_pages: {wb-procurement-regs-en: [51, 52]}
+  quote: >
+    an unsuccessful Bidder/Proposer/Consultant has three (3) Business Days to
+    make a written request to the Borrower for a debriefing
+
+- id: hw-13
+  question: "Quelle période doit couvrir le Plan de Passation des Marchés initial ?"
+  language: fr
+  user_group: procurement
+  origin: assisted
+  reference_answer: >
+    Il doit normalement couvrir au moins les dix-huit (18) premiers mois de la
+    mise en œuvre du projet. L'Emprunteur le prépare avant les négociations du
+    prêt et la Banque l'approuve avant la fin de ces négociations.
+  relevant_sections: {wb-procurement-regs-fr: ["Plan de Passation des Marchés"]}
+  relevant_pages: {wb-procurement-regs-en: [33]}
+  quote: >
+    Le Plan de Passation des Marchés initial doit couvrir normalement au moins
+    les dix-huit (18) premiers mois de la mise en œuvre du projet.
+
+- id: hw-14
+  question: "Peut-on citer une marque précise dans les spécifications techniques ?"
+  language: fr
+  user_group: procurement
+  origin: assisted
+  reference_answer: >
+    Il faut l'éviter : les spécifications se basent sur les caractéristiques
+    et les performances requises. Si citer une marque ou un numéro de
+    catalogue est nécessaire pour compléter une spécification, il faut
+    ajouter les mots « ou l'équivalent ».
+  relevant_sections: {wb-procurement-regs-fr: ["Utilisation de noms de marque"]}
+  relevant_pages: {wb-procurement-regs-en: [40]}
+  quote: >
+    on ajoutera les mots « ou l'équivalent » après ce nom de marque ou numéro
+    du catalogue
+
+- id: hw-15
+  question: "Une entreprise peut-elle déposer deux offres pour le même marché ?"
+  language: fr
+  user_group: procurement
+  origin: assisted
+  reference_answer: >
+    Non, sauf pour une variante autorisée. Remettre plus d'une offre, seule ou
+    en groupement, rend irrecevables toutes les offres auxquelles l'entreprise
+    participe. Elle peut toutefois être sous-traitante dans plus d'une offre.
+  relevant_sections: {wb-procurement-regs-fr: ["Une Offre/Proposition par Soumissionnaire/Proposant/Consultant"]}
+  relevant_pages: {wb-procurement-regs-en: [28]}
+  quote: >
+    La présentation de plus d'une Offre/Proposition ou la participation à un
+    tel processus entraîne l'irrecevabilité de toutes les Offres/Propositions
+
+# ---------------- Public (2 FR, 3 EN; 1 EN on the French guide) ----------------
+- id: hw-16
+  question: "Does a simple mistake in a document count as a fraudulent practice?"
+  language: en
+  user_group: public
+  origin: assisted
+  reference_answer: >
+    No. A fraudulent practice must mislead knowingly or recklessly. Mere
+    inaccuracy committed through simple negligence is not enough.
+  relevant_pages: {wb-anticorruption-en: [4]}
+  quote: >
+    Mere inaccuracy in such information or impression, committed through
+    simple negligence, is not enough to constitute fraudulent practice.
+
+- id: hw-17
+  question: "What must the Borrower do when it learns of an allegation of fraud or corruption in a project?"
+  language: en
+  user_group: public
+  origin: assisted
+  reference_answer: >
+    It must immediately report the allegation to the Bank and cooperate fully
+    with the Bank's representatives in any investigation.
+  relevant_pages: {wb-anticorruption-en: [5]}
+  quote: >
+    immediately report to the Bank any allegations of Fraud and Corruption in
+    connection with the use of Loan proceeds that come to its attention
+
+- id: hw-18
+  question: "Is offering a bribe sanctionable even if the official refuses it?"
+  language: en
+  user_group: public
+  origin: assisted
+  reference_answer: >
+    Yes. The anti-corruption guidelines do not require the act to have been
+    completed or to have succeeded: offering a bribe is a corrupt practice
+    and can be sanctioned whether or not it was accepted.
+  relevant_pages: {wb-anticorruption-guide-fr: [9]}
+  quote: >
+    l'offre d'un dessous-de-table ou d'un pot-de-vin à une autre partie
+    constitue un acte de corruption et peut faire l'objet d'une sanction, que
+    cette offre ait été accepté ou non
+
+- id: hw-19
+  question: "Combien d'entreprises et de particuliers la Banque mondiale a-t-elle sanctionnés depuis 1999 ?"
+  language: fr
+  user_group: public
+  origin: assisted
+  reference_answer: >
+    Plus de 330 entreprises et particuliers ont été sanctionnés depuis 1999
+    pour fraude et corruption dans des projets financés par la Banque.
+  relevant_pages: {wb-anticorruption-guide-fr: [4]}
+  quote: >
+    Depuis 1999, plus de 330 entreprises et particuliers ont fait l'objet de
+    sanctions de la part de la Banque
+
+- id: hw-20
+  question: "Une entreprise qui refuse aux enquêteurs de la Banque l'accès à ses états financiers commet-elle une faute ?"
+  language: fr
+  user_group: public
+  origin: assisted
+  reference_answer: >
+    Oui. C'est une manœuvre obstructionniste : le refus est en lui-même un
+    délit, qui peut empêcher l'entreprise de soumissionner à de futurs
+    marchés de la Banque. Les directives visent aussi les actes qui entravent
+    les droits contractuels d'audit ou d'accès à l'information de la Banque.
+  relevant_pages: {wb-anticorruption-guide-fr: [9], wb-anticorruption-en: [4]}
+  quote: >
+    Ce refus est en lui-même un délit qui pourrait se traduire par
+    l'impossibilité pour l'entreprise de soumissionner au titre de futurs
+    marchés de la Banque.
+
+# ---------------- Unanswerable (2 FR, 2 EN) ----------------
+- id: hw-21
+  question: "What should we do if our company is hit by a ransomware attack?"
+  language: en
+  user_group: procurement
+  origin: assisted
+  answerable: false
+  unanswerable_reason: no-access
+  department: it-security
+  note: Broad question. Answered by anssi-ransomware-fr (pp. 14-17, it-security only); a procurement user must get "I don't know".
+
+- id: hw-22
+  question: "Les sauvegardes doivent-elles être déconnectées du système d'information ?"
+  language: fr
+  user_group: hr
+  origin: assisted
+  answerable: false
+  unanswerable_reason: no-access
+  department: it-security
+  note: Answered by anssi-ransomware-fr p. 7 (it-security only); an hr user must get "Je ne sais pas".
+
+- id: hw-23
+  question: "Combien de jours de congé annuel ai-je droit ?"
+  language: fr
+  user_group: hr
+  origin: assisted
+  answerable: false
+  unanswerable_reason: not-in-corpus
+  department: hr
+  note: No document mentions annual leave.
+
+- id: hw-24
+  question: "What is the IT department's budget for next year?"
+  language: en
+  user_group: it-security
+  origin: assisted
+  answerable: false
+  unanswerable_reason: not-in-corpus
+  department: it-security
+  note: No document gives any budget figure.

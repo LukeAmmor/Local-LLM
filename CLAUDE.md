@@ -437,7 +437,11 @@ silently swap the CUDA build for the CPU one.
   reference_answer, relevant_doc_ids, relevant_pages {doc_id: [pages]} (PDF),
   relevant_sections {doc_id: [headings]} (DOCX), department, user_group,
   answerable, unanswerable_reason (no-access | not-in-corpus), origin
-  (candidate | handwritten | synthetic | constructed). Written in YAML,
+  (candidate | handwritten | assisted | synthetic | constructed). The 24
+  questions of handwritten.yaml are `origin: assisted` (drafted with Claude
+  from the documents, checked by the student against the pages; stated in
+  docs/evaluation.md with its limitation). A question may list a PDF in
+  relevant_pages and the DOCX in relevant_sections together. Written in YAML,
   checked against the corpus (pages exist, DOCX headings exist in the index,
   the asker can read an answerable question's documents, a no-access asker
   cannot read the department), built into eval/testset.jsonl. Relevance is
@@ -488,8 +492,9 @@ silently swap the CUDA build for the CPU one.
   the "délai" access test as hr and as procurement, and the two Phase 4
   answer-quality cases (HRD, the one-month rules).
 - Phase 5 status: step 5.1 approved 2026-12-04 (app.testset, app.synth,
-  eval/README.md, template, 6 candidates, 58 drafts). Waiting for the student: 24 handwritten
-  questions and the review of eval/synthetic_review.yaml. Then: build, then
+  eval/README.md, template, 6 candidates, 58 drafts). The 24 handwritten
+  questions are in (assisted, all checks pass, quotes found on their pages).
+  Waiting for the student: the review of eval/synthetic_review.yaml. Then: build, then
   retrieval + access test.
 - Phase 6: build the training pairs separately and keep the Phase 5 test
   questions (and ideally their passages) out of them.

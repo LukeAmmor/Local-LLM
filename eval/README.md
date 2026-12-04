@@ -82,6 +82,12 @@ That is 20 answerable questions (5 per department) and 4 unanswerable ones:
 | `relevant_sections` | the DOCX | no | `{wb-procurement-regs-fr: ["Section heading"]}` |
 | `quote` | recommended | no | the sentence(s) of the document holding the answer (helps checking) |
 | `note` | optional | recommended | free text |
+| `origin` | optional | optional | `assisted` if drafted with an AI assistant from the documents and checked by you (default: `handwritten` in this file, `candidate` in candidates.yaml) |
+
+A question may give `relevant_pages` and `relevant_sections` together: a
+rule found in both the French DOCX and the English PDF lists the DOCX in
+`relevant_sections` and the PDF in `relevant_pages`. Every document listed
+counts as a source.
 
 Document ids: `ilo-harassment-policy-en`, `itcilo-conduct-en`,
 `anssi-hygiene-en`, `anssi-hygiene-fr`, `anssi-ransomware-fr`,

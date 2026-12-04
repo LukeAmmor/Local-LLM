@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.manifest import DocumentEntry
 from app.synth import outsiders, sample_chunks, usable, where, write_review
-from app.testset import Corpus, DraftQuestion, EvalQuestion, check, normalize, record
+from app.testset import Corpus, DraftQuestion, EvalQuestion, check, gather, normalize, record
 
 
 def document(doc_id, department, language, group, path):
@@ -97,6 +97,16 @@ def test_a_misspelt_field_is_refused_and_text_is_stripped():
     assert (line["relevant_doc_ids"], line["relevant_pages"], line["department"]) == (["policy-en"],
                                                                                        {"policy-en": [3, 4]}, "hr")
     assert "quote" not in line and "note" not in line
+
+
+def test_a_question_s_own_origin_replaces_the_file_s_default(tmp_path):
+    question = ('- id: {id}\n  question: "Dans quel délai ?"\n  language: fr\n  user_group: hr\n'
+                '  reference_answer: Six mois.\n  relevant_pages: {{policy-en: [3]}}\n')
+    (tmp_path / "handwritten.yaml").write_text(question.format(id="hw-01") + "  origin: assisted\n"
+                                               + question.format(id="hw-02"), encoding="utf-8")
+    records, errors, _, _ = gather(Settings(_env_file=None, eval_dir=tmp_path), CORPUS, approved_only=True)
+    assert errors == []
+    assert [(r["id"], r["origin"]) for r in records] == [("hw-01", "assisted"), ("hw-02", "handwritten")]
 
 
 def test_drafts_carry_a_status():

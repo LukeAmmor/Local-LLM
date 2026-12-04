@@ -12,7 +12,9 @@ What and why:
 
   Source files (eval/README.md explains how to write them):
     eval/candidates.yaml        questions found while building the app (Phases 2-4)
-    eval/handwritten.yaml       the student's questions
+    eval/handwritten.yaml       the student's questions ("origin: assisted" when
+                                drafted with an AI assistant from the documents
+                                and checked against the pages by the student)
     eval/synthetic_review.yaml  drafts written by app.synth: only "approved" ones count
 
   What should be found is given by document and page (PDF) or section
@@ -45,7 +47,7 @@ from app.retrieval import can_read, user_groups
 
 SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 ALL_GROUPS = "all"  # user_group "all": every group, as the admin searches
-SOURCES = (  # file in eval/, origin written to testset.jsonl (None: taken from each draft)
+SOURCES = (  # file in eval/, default origin in testset.jsonl (None: taken from each draft)
     ("candidates.yaml", "candidate"),
     ("handwritten.yaml", "handwritten"),
     ("synthetic_review.yaml", None),
@@ -71,6 +73,9 @@ class EvalQuestion(BaseModel):
     department: str | None = None  # taken from the documents when answerable
     quote: str | None = None  # the document's sentence(s) holding the answer: for checking, not in testset.jsonl
     note: str | None = None  # free text, not in testset.jsonl
+    # Who wrote it, when it differs from the file's default ("assisted": drafted
+    # with an AI assistant from the documents, then checked by the student).
+    origin: Literal["candidate", "handwritten", "assisted"] | None = None
 
 
 class DraftQuestion(EvalQuestion):
@@ -256,7 +261,7 @@ def gather(s: Settings, corpus: Corpus, approved_only: bool) -> tuple[list[dict]
                 warnings.append(f"{label}: same question and user_group as {seen_questions[key]}")
             seen_questions.setdefault(key, f"{name} ({q.id})")
             if not problems:
-                records.append(record(q, corpus, origin or q.origin))
+                records.append(record(q, corpus, q.origin or origin))
     return records, errors, warnings, drafts
 
 
