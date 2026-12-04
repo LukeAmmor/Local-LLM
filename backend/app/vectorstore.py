@@ -76,6 +76,16 @@ def upsert_chunks(client: QdrantClient, collection: str, payloads: list[dict], e
         client.upsert(collection, points=points[start : start + UPSERT_BATCH], wait=True)
 
 
+def all_chunks(client: QdrantClient, collection: str) -> list[models.Record]:
+    """Every chunk of the collection (payloads, no vectors), read page by page."""
+    chunks, offset = [], None
+    while True:
+        points, offset = client.scroll(collection, limit=256, offset=offset, with_payload=True, with_vectors=False)
+        chunks += points
+        if offset is None:
+            return chunks
+
+
 def count_points(client: QdrantClient, collection: str, doc_id: str | None = None) -> int:
     flt = None
     if doc_id:

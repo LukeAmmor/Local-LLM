@@ -94,6 +94,7 @@ def chunk_payload(entry: DocumentEntry, chunk: Chunk) -> dict:
         "doc_language": entry.language,  # declared in the manifest
         "allowed_groups": entry.allowed_groups,
         "section": chunk.section,
+        "sections": chunk.sections,  # every section the chunk covers (evaluation of DOCX chunks)
         "page_start": chunk.page_start,
         "page_end": chunk.page_end,
         "text": chunk.text,

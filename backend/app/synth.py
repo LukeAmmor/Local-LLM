@@ -49,7 +49,7 @@ from app.embeddings import Embedder
 from app.generation import LANGUAGE_NAMES, chat_stream
 from app.manifest import DocumentEntry, load_manifest
 from app.retrieval import search
-from app.vectorstore import DENSE
+from app.vectorstore import DENSE, all_chunks
 
 ANSWERABLE_PROMPT = """You write test questions for an assistant that answers employees' questions from internal documents.
 
@@ -105,16 +105,6 @@ def ask_json(s: Settings, system: str, user: str, schema: dict) -> dict | None:
             except json.JSONDecodeError:
                 return None
     return None
-
-
-def load_chunks(qdrant: QdrantClient, collection: str) -> list[models.Record]:
-    """Every indexed chunk (payload only)."""
-    chunks, offset = [], None
-    while True:
-        points, offset = qdrant.scroll(collection, limit=256, offset=offset, with_payload=True, with_vectors=False)
-        chunks += points
-        if offset is None:
-            return chunks
 
 
 def usable(payload: dict, min_chars: int) -> bool:
@@ -216,7 +206,7 @@ def main() -> int:
     documents = {d.id: d for d in load_manifest(s.manifest_path).documents if not d.exclude}
     groups = sorted({g for d in documents.values() for g in d.allowed_groups} | {s.public_group})
     qdrant = QdrantClient(url=s.qdrant_url, timeout=30)
-    chunks = load_chunks(qdrant, s.qdrant_collection)
+    chunks = all_chunks(qdrant, s.qdrant_collection)
     entries = []
 
     # 1. Answerable: one question per sampled chunk.

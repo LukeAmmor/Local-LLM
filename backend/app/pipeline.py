@@ -86,24 +86,29 @@ class RagPipeline:
         manifest = load_manifest(s.manifest_path)
         self.known_groups = {g for d in manifest.documents if not d.exclude for g in d.allowed_groups}
 
-    def rerank_text(self, payload: dict) -> str:
-        """The passage as the reranker reads it: with the "Title > Section" header if chunk_add_header."""
-        if self.s.chunk_add_header:
+    def rerank_text(self, payload: dict, header: bool) -> str:
+        """The passage as the reranker reads it: with the "Title > Section" header if `header`."""
+        if header:
             return with_header(payload["title"], payload["section"], payload["text"])
         return payload["text"]
 
     def answer(self, question: str, groups: list[str], mode: str | None = None, rerank: bool | None = None,
-               generate: bool = True, collection: str | None = None, search_text: str | None = None) -> Result:
+               generate: bool = True, collection: str | None = None, search_text: str | None = None,
+               header: bool | None = None) -> Result:
         """Search, rerank and (if `generate`) answer `question` for a user of `groups`.
 
         `search_text`: what the search embeds instead of the question (chat
         follow-ups: the previous question + the rewritten one, app.memory).
         The reranker and the answer always read `question`.
+        `header`: whether the collection's chunks were embedded with their
+        "Title > Section" header (default: the setting chunk_add_header). The
+        evaluation compares indexes built with and without it.
         """
         s = self.s
         mode = mode or s.retrieval_mode
         rerank = s.rerank_enabled if rerank is None else rerank
         collection = collection or s.qdrant_collection
+        header = s.chunk_add_header if header is None else header
         groups_used = user_groups(groups, s.public_group)
         warnings = [f"group '{g}' is not used by any document" for g in groups if g not in self.known_groups]
         timings = {}
@@ -121,7 +126,7 @@ class RagPipeline:
             if self.reranker is None:
                 raise ValueError("reranking was requested but the pipeline was created without the reranker")
             start = time.perf_counter()
-            scores = self.reranker.score(question, [self.rerank_text(c.payload) for c in candidates])
+            scores = self.reranker.score(question, [self.rerank_text(c.payload, header) for c in candidates])
             for candidate, score in zip(candidates, scores, strict=True):
                 candidate.rerank_score = score
             candidates.sort(key=lambda c: c.rerank_score, reverse=True)

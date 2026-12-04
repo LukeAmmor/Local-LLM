@@ -162,6 +162,21 @@ class Settings(BaseSettings):
     # procurement regulations exist in English and in French.
     synth_parallel_min_score: float = 0.80
     synth_num_predict: int = 400  # longest LLM reply when writing one question
+    # app.evaluate retrieval: the indexes compared, name -> Qdrant collection.
+    # Each one is built by app.ingest (commands in docs/evaluation.md); its
+    # chunk size and header are read from the ingestion registry.
+    eval_indexes: dict[str, str] = {
+        "c400": "kb",  # the app's index: 400 tokens, with header
+        "c256": "kb_c256",
+        "c800": "kb_c800",
+        "c400-nohead": "kb_c400_nohead",
+    }
+    eval_access_top_k: int = 100  # results checked per search by the access test (the app keeps 30)
+
+    @property
+    def eval_results_dir(self) -> Path:
+        """Per-question results and summaries of app.evaluate (committed)."""
+        return self.eval_dir / "results"
 
     # --- Authentication (Phase 3) ---
     # The secret signs the login tokens: whoever knows it can forge a token for

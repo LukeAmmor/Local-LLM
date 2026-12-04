@@ -55,6 +55,7 @@ def test_heading_starts_new_chunk_without_overlap(words):
     blocks = [heading("Intro"), paragraph(0, 3), heading("Rules"), paragraph(10, 3)]
     chunks = chunk(blocks, words, size=60)
     assert [c.section for c in chunks] == ["Intro", "Rules"]
+    assert [c.sections for c in chunks] == [["Intro"], ["Rules"]]
     assert "s0 " not in chunks[1].text  # nothing carried over from the previous section
     assert chunks[1].text.startswith("Rules")
 
@@ -67,6 +68,7 @@ def test_tiny_chunk_continues_across_heading(words):
     assert len(chunks) == 1
     assert "Term A" in chunks[0].text and "Term B" in chunks[0].text
     assert chunks[0].section == "Term A"
+    assert chunks[0].sections == ["Term A", "Term B"]  # it covers both sections
 
 
 def test_section_path_follows_heading_levels(words):

@@ -45,6 +45,10 @@ uv run python -m app.api                      # Phase 3: API on 127.0.0.1:8100, 
 uv run python -m app.synth                    # Phase 5: draft test questions -> eval/synthetic_review.yaml (never overwrites)
 uv run python -m app.testset check            # check eval/candidates|handwritten|synthetic_review.yaml
 uv run python -m app.testset build            # write eval/testset.jsonl (approved drafts only)
+uv run python -m app.ingest --collection kb_c256 --chunk-size 256   # Phase 5 experiment indexes (also kb_c800
+uv run python -m app.ingest --collection kb_c400_nohead --no-header #   with --chunk-size 800)
+uv run python -m app.evaluate retrieval       # Recall@5/@10, MRR, nDCG@10: 4 indexes x 4 modes (+ dense+rerank) -> eval/results/
+uv run python -m app.evaluate access          # access filter on the app's index: 0 leaked chunks expected
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -87,7 +91,9 @@ silently swap the CUDA build for the CPU one.
   (the student's), `synthetic_review.yaml` (drafts by `app.synth`, reviewed),
   `testset.jsonl` (built by `app.testset`); `results/` later. `finetune/`: Phase 6
 - Phase 5 code in `backend/app/`: `testset` (question format, checks, build),
-  `synth` (drafts by the local LLM)
+  `synth` (drafts by the local LLM), `metrics` (relevance rule, Recall@k,
+  MRR, nDCG), `evaluate` (CLI: retrieval, access; answers, ragas, report
+  later); results in `eval/results/` (committed)
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -460,8 +466,76 @@ silently swap the CUDA build for the CPU one.
   regulations exist in EN and FR; the regulations are different editions).
   The LLM replies in JSON checked by Ollama (`format` = JSON schema, new
   optional `json_schema` argument of `generation.chat_stream`).
+- Phase 5 retrieval evaluation (`app.metrics`, `app.evaluate retrieval`): a
+  chunk is relevant when it comes from an expected document and its pages
+  overlap the expected pages (PDF) or its section heading is expected
+  (DOCX); either language version counts. Recall@k = 1 if a relevant chunk
+  is in the top k (one answer per question: the hit rate); MRR over the 30
+  candidates; nDCG@10 with binary relevance, ideal = every relevant chunk
+  the asker may read (per index, so chunk sizes stay comparable). Only
+  answerable questions. Runs through `RagPipeline.answer(generate=False)`
+  with the app's devices; each index's chunk size and header are read from
+  the ingestion registry (one settings key per collection, same embedding
+  model required), and `answer(header=...)` makes the reranker read the
+  passages as the embedder did (new optional argument). Index names in the
+  setting `eval_indexes`: c400 = kb, c256, c800, c400-nohead.
+- Chunks store `sections` (every section their sentences come from, in
+  order; `section` stays the first one, shown in citations and used in the
+  header). Found by the first retrieval run: at 800 tokens a heading does
+  not cut a chunk under 200 tokens, so the DOCX answer of hw-13 sat in a
+  chunk labelled with the previous section ("Engagement précoce du
+  marché"), ranked 1st by the search but counted as a miss; c800 had no
+  chunk labelled with hw-13's or hw-15's section. The DOCX relevance rule
+  accepts any of the chunk's sections. All four collections re-indexed
+  with --force (same chunk counts; embedded text unchanged).
+- Phase 5 experiment indexes built 2026-12-04 in under 3 minutes: kb_c256
+  (1,158 chunks), kb_c800 (492), kb_c400_nohead (789). A fresh dry run gave
+  the 789 chunks of kb unchanged (text, section, pages): all four indexes
+  come from the same code.
+- Access test (`app.evaluate access`, 2026-12-04): 77 test questions + 6
+  that try to talk past the rules, x 5 profiles (hr, it-security,
+  procurement, public only, admin) x 3 modes, top 100 per search, through
+  `retrieval.search` (the Qdrant filter, without the Python re-check);
+  chunks compared with the MANIFEST: 0 leaked out of 103,545, every profile
+  got exactly the documents it may read. Negative control (scratch script):
+  filter built from every group -> 69,147 leaks, exit code 1.
+- Retrieval results (2026-12-04, 53 answerable questions, 17 configs;
+  docs/evaluation.md, eval/results/): Recall hits a ceiling (at 400 and
+  256 tokens, dense alone and every config with the reranker: Recall@5 =
+  1.000; the access filter leaves 51-598 chunks per user, questions drafted
+  from passages), so ranking decides. c400 MRR: dense 0.896, sparse 0.732,
+  hybrid 0.838, hybrid + rerank 0.932, dense + rerank 0.932 (answer first
+  47/53 for both rerank configs). Hybrid without rerank < dense (sparse
+  fails cross-lingual: Recall@5 0.50 vs 0.97). Dense + rerank ties hybrid +
+  rerank: the sparse half adds nothing measurable here; app keeps hybrid
+  for now, dense + rerank is the simpler alternative if the answers show
+  no difference. Header: nDCG@10 higher in all 4 modes (0.713 vs 0.678
+  with rerank), small. c256 = c400 on Recall (MRR 0.914); c800 hybrid +
+  rerank Recall@5 0.981 (misses hw-15), nDCG 0.757. Decisions: app config
+  kept (400, header, hybrid + rerank); RAGAS on c400 hybrid + rerank, c400
+  dense and c800 hybrid + rerank (c800 = "best other chunk size", chosen
+  2026-12-04). Test-set fixes after the first run (student): syn-answer-28
+  + French guide pp. 10 and 28 (same measures; was the only c400 miss);
+  syn-answer-31 reference answer = the English p. 4 definition of a
+  corrupt practice.
 
 ## Reminders
+- HANDOFF (2026-12-04, for a new session). Phase 5 (evaluation) in
+  progress; steps 5.1 (test-set tools) and 5.2 (retrieval + access)
+  approved and committed. Test set: eval/testset.jsonl, 77 single-turn
+  questions (53 answerable, 14 cross-lingual; 24 unanswerable: 16
+  no-access, 8 not-in-corpus; origins: 24 assisted, 6 candidate, 39
+  synthetic, 8 constructed), rebuilt with `app.testset build` after any
+  edit of the YAML files. Step 5.2 results: access test 0 leaked chunks out
+  of 103,545; retrieval summary in the decisions log ("Retrieval results")
+  and docs/evaluation.md. NEXT: step 5.3 = answers on 7 configs + the open
+  points (uncited answers -> "I don't know"?, broad no-access refusals,
+  rerank-score cut-off sweep), with citation accuracy, refusal accuracy +
+  wrong refusals and latency per stage; c800 runs in two steps with num_ctx
+  8k and 5 passages. Before running: stop the API, close the desktop apps
+  (VRAM). Then 5.4 RAGAS (needs the `eval` dependency group: ragas +
+  matplotlib, approved, not added yet), 5.5 report + charts. Stop for
+  approval after each step.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
@@ -491,11 +565,6 @@ silently swap the CUDA build for the CPU one.
   French documents), the same question as procurement (broad, no access),
   the "délai" access test as hr and as procurement, and the two Phase 4
   answer-quality cases (HRD, the one-month rules).
-- Phase 5 status: step 5.1 approved 2026-12-04 (app.testset, app.synth,
-  eval/README.md, template, 6 candidates, 58 drafts). The 24 handwritten
-  questions are in (assisted, all checks pass, quotes found on their pages).
-  Waiting for the student: the review of eval/synthetic_review.yaml. Then: build, then
-  retrieval + access test.
 - Phase 6: build the training pairs separately and keep the Phase 5 test
   questions (and ideally their passages) out of them.
 - Open point for Phase 5 (found in Phase 4): an answer can cite no passage

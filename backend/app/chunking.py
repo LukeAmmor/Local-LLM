@@ -23,7 +23,10 @@ How, step by step:
      sentence cut in two chunks is still found by the search. There is no
      overlap after a heading: a new section starts clean.
 
-Each chunk records its pages (page_start, page_end), its section, and two
+Each chunk records its pages (page_start, page_end), its section (the one
+of its first sentence, shown in citations), every section its sentences come
+from (`sections`: a chunk that continues across a heading covers two; the
+evaluation uses it to find the DOCX chunks that hold an answer), and two
 texts: `text` (what the user sees in a citation) and `embed_text` (what the
 embedder sees). With the chunk header switched on, `embed_text` starts with
 "Title > Section", which tells the embedder what the passage is about.
@@ -98,6 +101,7 @@ class Chunk:
     page_end: int | None
     n_tokens: int
     language: str
+    sections: list[str]  # every section of the chunk's sentences, in order (section is the first)
 
 
 def with_header(title: str, section: str, text: str) -> str:
@@ -178,6 +182,7 @@ def chunk_document(blocks: list[Block], counter: TokenCounter, title: str, doc_l
         # heading line): "Part 1" directly followed by "Chapter A" -> "Part 1 > Chapter A".
         content = [p for p in pieces if not p.is_heading] or pieces
         section = content[0].section
+        sections = list(dict.fromkeys(p.section for p in content))  # distinct, in order
         pages = [p.page for p in pieces if p.page is not None]
         language = detect_language(text)
         chunks.append(Chunk(
@@ -189,5 +194,6 @@ def chunk_document(blocks: list[Block], counter: TokenCounter, title: str, doc_l
             page_end=max(pages) if pages else None,
             n_tokens=counter.count(text),
             language=language if language != "unknown" else doc_language,
+            sections=sections,
         ))
     return chunks
