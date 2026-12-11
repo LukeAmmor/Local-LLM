@@ -1,9 +1,12 @@
-"""Phase 5 evaluation: the search (retrieval) and the access filter, measured on the test set.
+"""Phase 5 evaluation: the search (retrieval), the access filter and the answers, measured on the test set.
 
 Commands (run from the repository root, after `uv run python -m app.testset build`):
     uv run python -m app.evaluate retrieval   # Recall@5/@10, MRR, nDCG@10: every index x search mode
     uv run python -m app.evaluate access      # the access filter on the app's index: 0 leaked chunks expected
-The answers, RAGAS and the report come in the next steps of Phase 5.
+    uv run python -m app.evaluate answers     # answers of eval_answer_configs: refusals, citations, latency
+    uv run python -m app.evaluate answers --ids hw-06,hw-15   # a few questions only (answers_trial.*)
+    uv run python -m app.evaluate answers --resume   # finish a stopped run: keeps the rows already written
+RAGAS and the report come in the next steps of Phase 5.
 
 retrieval
     The answerable questions of eval/testset.jsonl are asked as their
@@ -33,23 +36,53 @@ access
     stored groups differ from the manifest (an index older than a manifest
     change). Written to eval/results/access_summary.md. Exit code 1 if
     anything leaked.
+
+answers
+    Every question of the test set (answerable and unanswerable), asked as
+    its user_group, answered by each configuration of the setting
+    eval_answer_configs ("index:mode") through RagPipeline.answer(): the
+    app's code, prompt and devices. An index with its own context window
+    (setting eval_num_ctx: c800 = 8192) runs last, in two steps: search +
+    rerank for all its questions, then the reranker leaves the GPU and the
+    LLM answers alone (the LLM at 8k next to the reranker does not fit).
+    Measured per configuration (app.metrics): wrong refusals (answerable
+    questions answered "I don't know"), refusals of the unanswerable ones
+    (precise no-access, broad no-access, not in the corpus), citations, and
+    the latency per stage. The open points of Phases 2-4 are simulated on
+    the stored answers, without changing the app: an answer that cites no
+    passage counted as "I don't know", and rerank cut-offs. Written to
+    eval/results/ (one row at a time, so a crash keeps the rows written):
+        answers.jsonl          one line per question x configuration, with
+                               the passages exactly as the LLM read them
+                               (label + text) for RAGAS (step 5.4)
+        answers_summary.md     the tables, and the questions to read by hand
+    With --ids: answers_trial.jsonl and answers_trial_summary.md (a smoke run).
+    With --resume: the rows already in the file are kept and their question x
+    configuration is skipped (a run that was stopped). Temperature 0: the
+    answers are the ones a single run gives.
 """
 
 import argparse
+import gc
 import json
+import math
 import statistics
 import sys
 import time
+from dataclasses import asdict
 from datetime import date
 
+import torch
 from qdrant_client import QdrantClient
 from sqlmodel import Session, select
 
 from app.config import Settings, get_settings
 from app.db import IndexedDocument, get_engine
 from app.embeddings import Embedder
+from app.generation import load_model, passage_label
 from app.manifest import load_manifest
-from app.metrics import first_relevant_rank, is_relevant, ndcg_at, recall_at, reciprocal_rank
+from app.metrics import (UNANSWERABLE_KINDS, citation_stats, cutoff_rule, first_relevant_rank, is_relevant,
+                         ndcg_at, recall_at, reciprocal_rank, refusal_stats, uncited_rule)
 from app.pipeline import RagPipeline
 from app.retrieval import can_read, search, user_groups
 from app.testset import ALL_GROUPS
@@ -293,6 +326,351 @@ def run_access(s: Settings, collection: str) -> int:
     return 1 if total_leaked else 0
 
 
+# --- answers -----------------------------------------------------------------
+
+# Broad questions about a department the asker cannot read (open point of
+# Phase 2: a loosely related passage of the asker's own documents may be
+# answered instead of "I don't know"). The other 10 no-access questions are
+# precise: they ask for one rule, deadline or list. Chosen by reading the 16.
+BROAD_NO_ACCESS = {
+    "phase2-harassment-procedure-procurement",
+    "hw-21",
+    "syn-broad-01", "syn-broad-02", "syn-broad-03", "syn-broad-04",
+}
+ANSWER_MODES = MODES | APP_INDEX_ONLY  # every mode an answer configuration may name
+
+
+def answer_configs(s: Settings) -> list[tuple[str, str]]:
+    """The setting eval_answer_configs as (index, mode) pairs, checked."""
+    configs = []
+    for name in s.eval_answer_configs:
+        index, _, mode = name.partition(":")
+        if index not in s.eval_indexes or mode not in ANSWER_MODES:
+            raise SystemExit(f"eval_answer_configs: '{name}' must be 'index:mode', with an index of "
+                             f"eval_indexes and one of the modes {', '.join(ANSWER_MODES)}")
+        configs.append((index, mode))
+    return configs
+
+
+def question_kind(q: dict) -> str:
+    """'answerable', or which kind of unanswerable question (app.metrics.UNANSWERABLE_KINDS)."""
+    if q["answerable"]:
+        return "answerable"
+    if q["unanswerable_reason"] == "no-access":
+        return "no-access (broad)" if q["id"] in BROAD_NO_ACCESS else "no-access (precise)"
+    return "not-in-corpus"
+
+
+def answer_row(q: dict, index: str, mode: str, num_ctx: int, result, manifest: dict) -> dict:
+    """One line of answers.jsonl: the question, the answer, the passages as the LLM read them, timings."""
+    def relevant(payload: dict) -> bool:
+        return is_relevant(payload, q["relevant_pages"], q["relevant_sections"])
+
+    passages = [{
+        "chunk_id": p.payload["chunk_id"], "doc_id": p.payload["doc_id"],
+        # The prompt shows each passage as its label, a new line, then its text.
+        "label": passage_label(number, p.payload), "text": p.payload["text"],
+        "rerank_score": p.rerank_score, "ranks": p.ranks, "relevant": relevant(p.payload), "cited": p.cited,
+    } for number, p in enumerate(result.passages, start=1)]
+    llm = None
+    if result.llm is not None:  # None when no passage was found: the LLM was not called
+        llm = {key: round(value, 4) if isinstance(value, float) else value
+               for key, value in asdict(result.llm).items() if key != "text"}
+    docs = q["relevant_doc_ids"]
+    return {
+        "id": q["id"], "config": f"{index}:{mode}", "index": index, "mode": mode, "num_ctx": num_ctx,
+        "question": q["question"], "language": q["language"], "origin": q["origin"],
+        "department": q["department"], "user_group": q["user_group"],
+        "answerable": q["answerable"], "kind": question_kind(q),
+        "cross_lingual": bool(docs) and all(manifest[d].language != q["language"] for d in docs),
+        "answer": result.answer, "answered": result.answered,
+        "cited": [number for number, p in enumerate(passages, start=1) if p["cited"]],
+        "invalid_citations": result.invalid_citations, "warnings": result.warnings,
+        "best_rerank_score": result.candidates[0].rerank_score if result.reranked and result.candidates else None,
+        "first_relevant_rank": first_relevant_rank([relevant(c.payload) for c in result.candidates]),
+        "passages": passages, "llm": llm,
+        "timings": {step: round(seconds, 4) for step, seconds in result.timings.items()},
+    }
+
+
+def free_reranker(pipeline: RagPipeline) -> None:
+    """Give the reranker's GPU memory back, so that the LLM has the GPU alone (long contexts)."""
+    pipeline.reranker = None
+    gc.collect()  # the model is freed once nothing refers to it any more
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()  # PyTorch keeps freed memory for itself unless told to give it back
+
+
+def read_rows(path) -> list[dict]:
+    """The rows already in a results file (--resume). A run stopped while writing can
+    leave a broken last line: it is dropped, so its question is asked again."""
+    rows = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                print(f"--resume: dropped a broken line of {path.name}")
+    return rows
+
+
+def run_answers(s: Settings, ids: list[str], resume: bool = False) -> int:
+    questions = load_testset(s)
+    if ids:
+        unknown = set(ids) - {q["id"] for q in questions}
+        if unknown:
+            raise SystemExit(f"unknown question ids: {', '.join(sorted(unknown))}")
+        questions = [q for q in questions if q["id"] in ids]
+    manifest = {d.id: d for d in load_manifest(s.manifest_path).documents if not d.exclude}
+    all_groups = {g for d in manifest.values() for g in d.allowed_groups}
+    configs = answer_configs(s)
+    engine = get_engine(s.db_path)
+    headers = {index: index_settings(engine, s.eval_indexes[index], s.embed_model)["header"]
+               for index, _ in configs}
+    pipeline = RagPipeline(s)
+
+    def ask(question: dict, index: str, mode: str, generate: bool):
+        search_mode, rerank = ANSWER_MODES[mode]
+        return pipeline.answer(question["question"], asker_groups(question["user_group"], all_groups),
+                               mode=search_mode, rerank=rerank, generate=generate,
+                               collection=s.eval_indexes[index], header=headers[index])
+
+    out = s.eval_results_dir
+    out.mkdir(parents=True, exist_ok=True)
+    stem = "answers_trial" if ids else "answers"
+    path = out / f"{stem}.jsonl"
+    total = len(questions) * len(configs)
+    planned = {(q["id"], f"{index}:{mode}") for q in questions for index, mode in configs}
+    rows = [r for r in read_rows(path) if (r["id"], r["config"]) in planned] if resume else []
+    done = {(r["id"], r["config"]) for r in rows}
+    if resume:
+        print(f"--resume: {len(rows)} answers kept, {total - len(rows)} to go")
+
+    def todo(q: dict, index: str, mode: str) -> bool:
+        return (q["id"], f"{index}:{mode}") not in done
+
+    with open(path, "w", encoding="utf-8") as f:
+        for row in rows:  # the kept rows first (a broken last line is gone)
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.flush()
+
+        def keep(row: dict) -> None:
+            rows.append(row)
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.flush()
+            outcome = "answer" if row["answered"] else "I don't know"
+            print(f"[{len(rows)}/{total}] {row['config']} {row['id']}: {outcome} "
+                  f"({sum(row['timings'].values()):.1f} s)", flush=True)
+
+        # The configurations at the app's context window, one question at a time, as in the app.
+        load_model(s.ollama_url, s.llm_model, s.llm_num_ctx, s.llm_keep_alive, s.llm_timeout_s)
+        for index, mode in configs:
+            if index not in s.eval_num_ctx:
+                for q in questions:
+                    if todo(q, index, mode):
+                        keep(answer_row(q, index, mode, s.llm_num_ctx, ask(q, index, mode, True), manifest))
+
+        # Long contexts, step 1: search + rerank for all their questions, reranker on the GPU.
+        searched = [(q, index, mode, ask(q, index, mode, False))
+                    for index, mode in configs if index in s.eval_num_ctx for q in questions if todo(q, index, mode)]
+        # Step 2: the reranker leaves the GPU; the LLM answers alone with the larger
+        # context (Ollama reloads the model when num_ctx changes).
+        if searched:
+            free_reranker(pipeline)
+        for q, index, mode, result in searched:
+            num_ctx = s.eval_num_ctx[index]
+            if pipeline.s.llm_num_ctx != num_ctx:
+                pipeline.s = s.model_copy(update={"llm_num_ctx": num_ctx})
+                load_model(s.ollama_url, s.llm_model, num_ctx, s.llm_keep_alive, s.llm_timeout_s)
+            pipeline.generate(result)
+            keep(answer_row(q, index, mode, num_ctx, result, manifest))
+
+    summary = answers_summary(rows, questions, s)
+    (out / f"{stem}_summary.md").write_text(summary, encoding="utf-8")
+    print(f"\n{summary}\nWritten: {out / f'{stem}.jsonl'}, {out / f'{stem}_summary.md'}")
+    return 0
+
+
+def ratio(pair: tuple[int, int]) -> str:
+    """(count, out of) -> "3/24"."""
+    return f"{pair[0]}/{pair[1]}"
+
+
+def percent(count: int, total: int) -> str:
+    return f"{100 * count / total:.0f}%" if total else "-"
+
+
+def median_p90(values: list[float], digits: int = 2) -> str:
+    """ "median (p90)"; p90 by nearest rank: the value 90% of the sorted list is at or below."""
+    if not values:
+        return "-"
+    values = sorted(values)
+    p90 = values[math.ceil(0.9 * len(values)) - 1]
+    return f"{statistics.median(values):.{digits}f} ({p90:.{digits}f})"
+
+
+def short(text: str, limit: int = 220) -> str:
+    """One line of at most `limit` characters, for the lists of answers to read."""
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def answers_summary(rows: list[dict], questions: list[dict], s: Settings) -> str:
+    """The Markdown summary: refusals, citations, latency, then the three open points."""
+    names = s.eval_answer_configs  # in the order of the setting; the first one is the app
+    app = names[0]
+    by_config = {name: [r for r in rows if r["config"] == name] for name in names}
+    by_id = {q["id"]: {r["config"]: r for r in rows if r["id"] == q["id"]} for q in questions}
+    reranked = [name for name in names if by_config[name] and by_config[name][0]["best_rerank_score"] is not None]
+    n_answerable = sum(q["answerable"] for q in questions)
+
+    def listing(keep, show) -> list[str]:
+        """One line per question for which keep(row) is true in at least one configuration:
+        the configurations, and show(row) for the first of them (the app's when it is one)."""
+        lines = []
+        for q in questions:
+            hits = [name for name in names if name in by_id[q["id"]] and keep(by_id[q["id"]][name])]
+            if hits:
+                row = by_id[q["id"]][hits[0]]
+                lines.append(f"- **{q['id']}** ({row['kind']}, {q['language']}, asked as {q['user_group']}"
+                             f"{', cross-lingual' if row['cross_lingual'] else ''}): {short(q['question'], 120)} "
+                             f"In {len(hits)} of {len(names)} configs ({', '.join(hits)}). {hits[0]}: {show(row)}")
+        return lines or ["- none"]
+
+    def cited_docs(row: dict) -> str:
+        return ", ".join(sorted({p["doc_id"] for p in row["passages"] if p["cited"]})) or "no citation"
+
+    lines = [
+        "# Answer results", "",
+        f"Generated by `uv run python -m app.evaluate answers` on {date.today().isoformat()}: "
+        f"{len(questions)} questions of eval/testset.jsonl ({n_answerable} answerable), each asked as its "
+        f"user_group, answered by {len(names)} configurations through the app's pipeline (qwen3:8b, "
+        "temperature 0, 5 passages). A refusal is the fixed \"I don't know\" sentence. Relevance of a "
+        "passage: the pages or DOCX section the question lists (app.metrics), so citation counts are a "
+        "lower bound.", "",
+        "## Refusals", "",
+        "Wrong refusals: answerable questions answered \"I don't know\" (lower is better). The other "
+        "columns: unanswerable questions answered \"I don't know\" (higher is better).", "",
+        "| config | wrong refusals | of them cross-lingual | unanswerable refused | "
+        + " | ".join(UNANSWERABLE_KINDS) + " |",
+        "|---|---|---|---|" + "---|" * len(UNANSWERABLE_KINDS),
+    ]
+    for name in names:
+        st = refusal_stats(by_config[name])
+        lines.append(f"| {name} | {ratio(st['wrong_refusals'])} | {ratio(st['wrong_refusals_cross'])} | "
+                     f"{ratio(st['refused'])} | " + " | ".join(ratio(st[k]) for k in UNANSWERABLE_KINDS) + " |")
+
+    lines += ["", "## Citations (answers to answerable questions)", "",
+              "| config | answers | cite a passage | cite a relevant passage | relevant passage given | "
+              "citation precision | answers with invalid numbers removed | cut at num_predict |",
+              "|---|---|---|---|---|---|---|---|"]
+    for name in names:
+        c = citation_stats(by_config[name])
+        invalid = sum(bool(r["invalid_citations"]) for r in by_config[name])
+        cut = sum(r["llm"] is not None and r["llm"]["done_reason"] == "length" for r in by_config[name])
+        lines.append(f"| {name} | {c['answers']} | {percent(c['cite_any'], c['answers'])} | "
+                     f"{percent(c['cite_relevant'], c['answers'])} | {percent(c['relevant_given'], c['answers'])} | "
+                     f"{percent(c['cited_relevant'], c['cited'])} | {invalid} | {cut} |")
+
+    lines += ["", "## Latency per stage (seconds: median, p90 in brackets)", "",
+              "Questions where the LLM was called. \"read\" = reading the prompt, \"write\" = writing the "
+              "answer (Ollama's own timings); total = embed + search + rerank + the whole LLM request. "
+              "Reading under 1,000 tokens/s means the GPU was paging (healthy: about 2,700). Ollama reuses "
+              "its prompt cache when a configuration sends the same passages as an earlier one, so the "
+              "configurations after the first one can read faster than the app would; the first one (the "
+              "app) runs on new prompts.", "",
+              "| config | num_ctx | embed | search | rerank | read | write | total | prompt tokens: median, max | "
+              "reading speed (tokens/s): median, min | slow reads (< 1,000 tokens/s) | answer tokens: median |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for name in names:
+        called = [r for r in by_config[name] if r["llm"] is not None]
+        if not called:
+            continue
+        def column(step):
+            return median_p90([r["timings"][step] for r in called if step in r["timings"]])
+        prompt_tokens = [r["llm"]["prompt_tokens"] for r in called]
+        speeds = [r["llm"]["prompt_tokens"] / r["llm"]["prompt_seconds"] for r in called
+                  if r["llm"]["prompt_seconds"] > 0]
+        lines.append(
+            f"| {name} | {called[0]['num_ctx']} | {column('embed')} | {column('search')} | {column('rerank')} | "
+            f"{median_p90([r['llm']['prompt_seconds'] for r in called])} | "
+            f"{median_p90([r['llm']['answer_seconds'] for r in called])} | "
+            f"{median_p90([sum(r['timings'].values()) for r in called])} | "
+            f"{statistics.median(prompt_tokens):.0f}, {max(prompt_tokens)} | "
+            f"{statistics.median(speeds):.0f}, {min(speeds):.0f} | {sum(speed < 1000 for speed in speeds)} | "
+            f"{statistics.median(r['llm']['answer_tokens'] for r in called):.0f} |")
+
+    # Open point 1 ------------------------------------------------------------
+    lines += ["", "## Open point 1: answers that cite no passage", "",
+              "Simulated rule: an answer that cites no passage counts as \"I don't know\". Before -> after.", "",
+              "| config | uncited answers: answerable | uncited answers: unanswerable | "
+              "wrong refusals | unanswerable refused |", "|---|---|---|---|---|"]
+    for name in names:
+        uncited = [r for r in by_config[name] if r["answered"] and not r["cited"]]
+        before, after = refusal_stats(by_config[name]), refusal_stats(by_config[name], uncited_rule)
+        lines.append(f"| {name} | {sum(r['answerable'] for r in uncited)} | "
+                     f"{sum(not r['answerable'] for r in uncited)} | "
+                     f"{ratio(before['wrong_refusals'])} -> {ratio(after['wrong_refusals'])} | "
+                     f"{ratio(before['refused'])} -> {ratio(after['refused'])} |")
+    lines += ["", "Uncited answers (to read by hand):", ""]
+    lines += listing(lambda r: r["answered"] and not r["cited"], lambda r: short(r["answer"]))
+
+    # Open point 2 ------------------------------------------------------------
+    lines += ["", "## Open point 2: unanswerable questions answered anyway", "",
+              "Counts in the Refusals table. Each line: the documents the answer cites, then the answer.", ""]
+    lines += listing(lambda r: not r["answerable"] and r["answered"],
+                     lambda r: f"cites {cited_docs(r)}: {short(r['answer'])}")
+
+    # Open point 3 ------------------------------------------------------------
+    lines += ["", "## Open point 3: rerank cut-off", "",
+              "Best rerank score of each question (the first passage given to the LLM).", "",
+              "| config | answerable: min | p10 | median | cross-lingual: min | unanswerable: median | max |",
+              "|---|---|---|---|---|---|---|"]
+    for name in reranked:
+        def best(keep):
+            return sorted(r["best_rerank_score"] for r in by_config[name] if keep(r))
+        answerable, cross = best(lambda r: r["answerable"]), best(lambda r: r["cross_lingual"])
+        unanswerable = best(lambda r: not r["answerable"])
+        p10 = answerable[math.ceil(0.1 * len(answerable)) - 1] if answerable else None
+        cells = [answerable[0] if answerable else None, p10,
+                 statistics.median(answerable) if answerable else None, cross[0] if cross else None,
+                 statistics.median(unanswerable) if unanswerable else None,
+                 unanswerable[-1] if unanswerable else None]
+        lines.append(f"| {name} | " + " | ".join("-" if c is None else f"{c:.4f}" for c in cells) + " |")
+    lines += ["", "Simulated rule: \"I don't know\" when the best rerank score is below the cut-off (the LLM "
+              "is not called). Each cell: unanswerable refused · wrong refusals.", "",
+              "| cut-off | " + " | ".join(reranked) + " |", "|---|" + "---|" * len(reranked)]
+    for cutoff in [0.0, *s.eval_rerank_cutoffs]:
+        cells = []
+        for name in reranked:
+            st = refusal_stats(by_config[name], cutoff_rule(cutoff))
+            cells.append(f"{ratio(st['refused'])} · {ratio(st['wrong_refusals'])}")
+        lines.append(f"| {'none (the app)' if cutoff == 0 else cutoff} | " + " | ".join(cells) + " |")
+    if app in reranked:
+        lines += ["", f"The same for {app}, in detail:", "",
+                  "| cut-off | wrong refusals | of them cross-lingual | " + " | ".join(UNANSWERABLE_KINDS) + " |",
+                  "|---|---|---|" + "---|" * len(UNANSWERABLE_KINDS)]
+        for cutoff in [0.0, *s.eval_rerank_cutoffs]:
+            st = refusal_stats(by_config[app], cutoff_rule(cutoff))
+            lines.append(f"| {'none (the app)' if cutoff == 0 else cutoff} | {ratio(st['wrong_refusals'])} | "
+                         f"{ratio(st['wrong_refusals_cross'])} | "
+                         + " | ".join(ratio(st[k]) for k in UNANSWERABLE_KINDS) + " |")
+        lowest = sorted((r for r in by_config[app] if r["answerable"]), key=lambda r: r["best_rerank_score"])[:8]
+        lines += ["", f"Answerable questions with the lowest best rerank score ({app}):", ""]
+        lines += [f"- {r['id']} ({r['language']}{', cross-lingual' if r['cross_lingual'] else ''}): "
+                  f"{r['best_rerank_score']:.4f}, {'answered' if r['answered'] else 'refused'}, relevant passage "
+                  f"given: {'yes' if any(p['relevant'] for p in r['passages']) else 'no'}" for r in lowest]
+
+    # Wrong refusals ----------------------------------------------------------
+    lines += ["", "## Answerable questions answered \"I don't know\"", "",
+              "Each line: was a relevant passage among the 5 given (no = a search miss, yes = the LLM "
+              "refused although the answer was there), and the rank of the first relevant one in the 30.", ""]
+    lines += listing(lambda r: r["answerable"] and not r["answered"],
+                     lambda r: f"relevant passage given: {'yes' if any(p['relevant'] for p in r['passages']) else 'no'}"
+                               f", first relevant rank: {r['first_relevant_rank'] or 'none in the 30'}")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # questions contain accents; Windows consoles default to cp1252
     parser = argparse.ArgumentParser(description="Phase 5 evaluation on eval/testset.jsonl.")
@@ -300,10 +678,15 @@ def main() -> int:
     commands.add_parser("retrieval", help="Recall@5/@10, MRR, nDCG@10 for every index x search mode")
     access = commands.add_parser("access", help="the access filter: leaked chunks (0 expected)")
     access.add_argument("--collection", help="default: the app's collection (setting qdrant_collection)")
+    answers = commands.add_parser("answers", help="answers of eval_answer_configs: refusals, citations, latency")
+    answers.add_argument("--ids", help="comma-separated question ids (a smoke run): writes answers_trial.*")
+    answers.add_argument("--resume", action="store_true", help="keep the rows already written, answer the rest")
     args = parser.parse_args()
     s = get_settings()
     if args.command == "retrieval":
         return run_retrieval(s)
+    if args.command == "answers":
+        return run_answers(s, [i.strip() for i in args.ids.split(",")] if args.ids else [], args.resume)
     return run_access(s, args.collection or s.qdrant_collection)
 
 

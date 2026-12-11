@@ -49,6 +49,9 @@ uv run python -m app.ingest --collection kb_c256 --chunk-size 256   # Phase 5 ex
 uv run python -m app.ingest --collection kb_c400_nohead --no-header #   with --chunk-size 800)
 uv run python -m app.evaluate retrieval       # Recall@5/@10, MRR, nDCG@10: 4 indexes x 4 modes (+ dense+rerank) -> eval/results/
 uv run python -m app.evaluate access          # access filter on the app's index: 0 leaked chunks expected
+uv run python -m app.evaluate answers         # 77 questions x 7 configs: refusals, citations, latency (~30 min)
+uv run python -m app.evaluate answers --ids hw-06,hw-15   # smoke run -> answers_trial.* (gitignored)
+uv run python -m app.evaluate answers --resume            # finish a stopped run (keeps the rows written)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -92,8 +95,9 @@ silently swap the CUDA build for the CPU one.
   `testset.jsonl` (built by `app.testset`); `results/` later. `finetune/`: Phase 6
 - Phase 5 code in `backend/app/`: `testset` (question format, checks, build),
   `synth` (drafts by the local LLM), `metrics` (relevance rule, Recall@k,
-  MRR, nDCG), `evaluate` (CLI: retrieval, access; answers, ragas, report
-  later); results in `eval/results/` (committed)
+  MRR, nDCG; refusal and citation counts, the open-point rules simulated),
+  `evaluate` (CLI: retrieval, access, answers; ragas, report later);
+  results in `eval/results/` (committed)
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -518,24 +522,83 @@ silently swap the CUDA build for the CPU one.
   + French guide pp. 10 and 28 (same measures; was the only c400 miss);
   syn-answer-31 reference answer = the English p. 4 definition of a
   corrupt practice.
+- Step 5.3 answers (`app.evaluate answers`, plan approved 2026-12-11):
+  the 7 configs are a setting (`eval_answer_configs`): c400 hybrid+rerank
+  (app), c400 dense+rerank, c400 hybrid, c400 dense, c256 hybrid+rerank,
+  c400-nohead hybrid+rerank, c800 hybrid+rerank (c400 sparse alone left
+  out: not a candidate for the app). All 77 questions per config, through
+  `RagPipeline.answer()`. `eval_num_ctx` {"c800": 8192}: those configs run
+  last, in two steps (search + rerank, then the reranker is freed from the
+  GPU and the LLM reloads at 8k); c800 prompts reach 4,515 tokens. The 6
+  broad no-access questions are a constant in evaluate.py
+  (`BROAD_NO_ACCESS`: phase2-harassment-procedure-procurement, hw-21,
+  syn-broad-01..04); the other 10 no-access are "precise". answers.jsonl
+  keeps each passage's label + text exactly as the LLM read them (5.2 MB,
+  committed) so RAGAS grades what the LLM saw. Rows are written one at a
+  time; `--resume` keeps them (temperature 0: same result as one run).
+  The open points are simulated on the stored answers (`app.metrics`
+  uncited_rule, cutoff_rule: "best rerank score < t -> I don't know"; exact
+  offline since above t the LLM gets the same passages).
+- Answer results (2026-12-11; docs/evaluation.md "Answers",
+  eval/results/answers_summary.md). App config: 0/53 wrong refusals,
+  19/24 unanswerable refused (precise no-access 9/10, broad 3/6,
+  not-in-corpus 7/8), 98% of answers cite, 94% cite a relevant passage,
+  citation precision 86%, median 3.0 s (p90 4.2): embed 0.24, search 0.03,
+  rerank 0.78, prompt reading 0.61, writing 0.81. Dense + rerank ties the
+  app again (19/24, 0/53, 92% relevant); dense alone: 20/24, 0/53, 100%
+  relevant citations, 1.9 s. No header: 16/24 and 1 wrong refusal. Wrong
+  refusals of the whole run: 3 (2 search misses, 1 LLM refusal with the
+  passage at rank 1). Open points (DECISIONS PENDING, app unchanged):
+  (1) the only uncited answer is hw-16, right, its citation "[10]" was
+  invalid (footnote "10" in the passage); the rule gains 0 and adds 1
+  wrong refusal per config. (2) the 5 unanswerable questions answered by
+  the app cite passages the asker may read (no leak) but present a
+  related rule of another domain (procurement SEA/SH clauses as the HR
+  procedure, the code of conduct as IT security, framework-agreement years
+  as a leasing limit); the precise "délai" question as procurement is
+  answered wrongly by 4 of 7 configs (the app refuses it). (3) cut-off on
+  the app: 0.01 -> 20/24 and 0.02 -> 21/24 with 0 wrong refusals, 0.05 ->
+  3 wrong refusals (2 cross-lingual); lowest right answers 0.024 (app),
+  0.015 (c400-nohead); 3 of the 5 answered unanswerable score 0.12-0.42.
+- The first full answers run was stopped by Claude Code at 421/539 (the
+  computer ran low on RAM while the session was idle): Ollama's
+  llama-server held 14.3 GB private RAM (Ollama turns mmap off on Windows
+  + CUDA, so the weights are also in RAM) and Docker's WSL VM 12 GB.
+  Finished with `--resume` in the foreground after unloading the model
+  (keep_alive 0) and restarting Docker Desktop (13.2 GB free). For long
+  runs: unload the LLM first, run in the foreground in parts or resume.
 
 ## Reminders
-- HANDOFF (2026-12-04, for a new session). Phase 5 (evaluation) in
-  progress; steps 5.1 (test-set tools) and 5.2 (retrieval + access)
-  approved and committed. Test set: eval/testset.jsonl, 77 single-turn
-  questions (53 answerable, 14 cross-lingual; 24 unanswerable: 16
-  no-access, 8 not-in-corpus; origins: 24 assisted, 6 candidate, 39
-  synthetic, 8 constructed), rebuilt with `app.testset build` after any
-  edit of the YAML files. Step 5.2 results: access test 0 leaked chunks out
-  of 103,545; retrieval summary in the decisions log ("Retrieval results")
-  and docs/evaluation.md. NEXT: step 5.3 = answers on 7 configs + the open
-  points (uncited answers -> "I don't know"?, broad no-access refusals,
-  rerank-score cut-off sweep), with citation accuracy, refusal accuracy +
-  wrong refusals and latency per stage; c800 runs in two steps with num_ctx
-  8k and 5 passages. Before running: stop the API, close the desktop apps
-  (VRAM). Then 5.4 RAGAS (needs the `eval` dependency group: ragas +
-  matplotlib, approved, not added yet), 5.5 report + charts. Stop for
-  approval after each step.
+- HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) in
+  progress; steps 5.1, 5.2 and 5.3 committed (5.3 = answers on 7 configs,
+  results in the decisions log "Answer results" and docs/evaluation.md).
+  Test set: eval/testset.jsonl, 77 single-turn questions (53 answerable,
+  14 cross-lingual; 24 unanswerable: 16 no-access, 8 not-in-corpus),
+  rebuilt with `app.testset build` after any edit of the YAML files.
+  WAITING FOR THE STUDENT: decisions on the three open points of 5.3
+  (uncited answers -> "I don't know"; broad no-access answers: a prompt
+  rule tried and measured, or a documented limitation; rerank cut-off).
+  Do not change the app until decided; an adopted rule is applied with a
+  test, re-scored on answers.jsonl (rules 1 and 3) or re-run (a prompt
+  change), BEFORE 5.4, so RAGAS grades the final behaviour.
+  NEXT after that: 5.4 RAGAS, plan approved 2026-12-11 as written:
+  `uv add --group eval ragas==0.4.4 matplotlib` + `eval` in default-groups;
+  read the installed ragas API first; `evaluate ragas` imports ragas only
+  inside the command, RAGAS_DO_NOT_TRACK=true before the import; judge
+  adapter `app/judge.py` through `generation.chat_stream` (think off,
+  temperature 0, truncate false), judge num_ctx 8192 for all three
+  configs, one request at a time, LLM alone on the GPU; answer relevancy
+  embeddings = bge-m3 dense on the CPU (sentence-transformers); LLM and
+  embeddings passed to every metric (no OpenAI fallback); inputs from
+  answers.jsonl ([n] removed from the answer, the 5 passages label + text,
+  reference answer); 53 answerable x c400 hybrid+rerank, c400 dense, c800
+  hybrid+rerank; refusal NaNs counted apart from judge failures;
+  ragas.jsonl written row by row + ragas_summary.md + docs section.
+  FIRST the 5-question trial (phase2-deadline-hr, hw-06, hw-15,
+  syn-answer-03, hw-17 x 3 configs = 15 samples, ~8-18 min) with time per
+  metric, largest prompt vs 8192, reading speed, failures, 2-3
+  faithfulness verdicts read by hand; stop before the full run (~1.5-3 h).
+  Then 5.5 report + charts. Stop for approval after each step.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
@@ -567,20 +630,16 @@ silently swap the CUDA build for the CPU one.
   answer-quality cases (HRD, the one-month rules).
 - Phase 6: build the training pairs separately and keep the Phase 5 test
   questions (and ideally their passages) out of them.
-- Open point for Phase 5 (found in Phase 4): an answer can cite no passage
-  ("merci beaucoup" got "Vous êtes le bienvenu !"). The UI now says "This
-  answer cites no document"; whether such answers become "I don't know" is
-  decided with Phase 5 numbers (count the audit warning "the answer cites no
-  passage" first).
-- Open point for Phase 5 (found in Phase 2): a BROAD question asked by a user
-  without access to the right documents can get a loosely related answer
-  instead of "I don't know". Example: "Quelle est la procédure en cas de
-  harcèlement sexuel au travail ?" asked as procurement (the precise "délai"
-  question above is refused correctly). A rerank-score cut-off alone will not
-  fix it: right cross-lingual answers also score very low (0.019, 0.058; see
-  the decisions log). In the test set: candidates.yaml
-  (phase2-harassment-procedure-procurement) and the synthetic "broad
-  no-access" drafts; measure the refusal rate before choosing a fix.
+- Open point (found in Phase 4, measured in 5.3, decision pending): an
+  answer can cite no passage ("merci beaucoup" got "Vous êtes le
+  bienvenu !"; 1 of 21 answered rows in the audit log). The UI says "This
+  answer cites no document". 5.3: one uncited answer in 539, right (hw-16).
+- Open point (found in Phase 2, measured in 5.3, decision pending): a BROAD
+  question asked by a user without access to the right documents can get a
+  loosely related answer instead of "I don't know" (app: 3 of 6 broad
+  answered; numbers in the decisions log "Answer results"). A rerank-score
+  cut-off alone does not fix it (3 of the 5 answered unanswerable questions
+  score 0.12-0.42, right cross-lingual answers go down to 0.015-0.024).
 - VRAM during Phase 2: the desktop apps (Steam, Wallpaper Engine, Discord...)
   varied between about 1.0 and 1.75 GB within minutes, and prompt reading
   dropped to 205-447 tokens/s (paging) in 2 of 12 runs, once even without the

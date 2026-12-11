@@ -172,6 +172,25 @@ class Settings(BaseSettings):
         "c400-nohead": "kb_c400_nohead",
     }
     eval_access_top_k: int = 100  # results checked per search by the access test (the app keeps 30)
+    # app.evaluate answers: the configurations whose answers are generated,
+    # "index:mode" (index from eval_indexes; mode as in app.evaluate MODES).
+    eval_answer_configs: list[str] = [
+        "c400:hybrid+rerank",  # the app
+        "c400:dense+rerank",  # tied with the app on retrieval: do the answers differ?
+        "c400:hybrid",  # what the reranker adds to the answers
+        "c400:dense",  # baseline
+        "c256:hybrid+rerank",
+        "c400-nohead:hybrid+rerank",
+        "c800:hybrid+rerank",
+    ]
+    # Context window of an index when it is not llm_num_ctx: 5 passages of 800
+    # tokens do not fit in 4096. Such indexes run last, in two steps: search +
+    # rerank first, then the reranker leaves the GPU and the LLM answers alone
+    # (the LLM at 8k next to the reranker does not fit: docs/vram-budget.md).
+    eval_num_ctx: dict[str, int] = {"c800": 8192}
+    # Rerank cut-offs simulated by the answers summary (the app has none):
+    # "best rerank score < t -> I don't know, without calling the LLM".
+    eval_rerank_cutoffs: list[float] = [0.001, 0.003, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]
 
     @property
     def eval_results_dir(self) -> Path:

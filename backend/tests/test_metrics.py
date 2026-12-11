@@ -1,9 +1,10 @@
-"""Tests of the retrieval metrics (app.metrics), with values worked out by hand."""
+"""Tests of the retrieval and answer metrics (app.metrics), with values worked out by hand."""
 import math
 
 import pytest
 
-from app.metrics import first_relevant_rank, is_relevant, ndcg_at, recall_at, reciprocal_rank
+from app.metrics import (citation_stats, cutoff_rule, first_relevant_rank, is_relevant, ndcg_at, recall_at,
+                         reciprocal_rank, refusal_stats, uncited_rule)
 
 PAGES = {"policy-en": [3, 4]}
 SECTIONS = {"regs-fr": ["Délai de remise des Offres"]}
@@ -52,3 +53,57 @@ def test_ndcg_is_one_for_the_ideal_list_and_lower_when_relevant_chunks_come_late
     assert ndcg_at([True], k=10, n_relevant=0) == 0.0  # nothing relevant in the index: no score
     # More relevant chunks than k: the ideal list is k relevant chunks.
     assert ndcg_at([True] * 3, k=3, n_relevant=8) == pytest.approx(1.0)
+
+
+# --- Answers ---------------------------------------------------------------
+
+def answer_row(kind="answerable", answered=True, cited=(1,), relevant=(1,), best=0.9, cross=False):
+    """A hand-made answer row with 3 passages; `cited` and `relevant` are passage numbers."""
+    passages = [{"cited": n in cited, "relevant": n in relevant} for n in (1, 2, 3)]
+    return {"answerable": kind == "answerable", "kind": kind, "cross_lingual": cross, "answered": answered,
+            "cited": list(cited) if answered else [], "best_rerank_score": best, "passages": passages}
+
+
+ROWS = [
+    answer_row(),  # right: cites the relevant passage
+    answer_row(cited=(2,)),  # answers, but cites a passage that is not relevant
+    answer_row(cited=(), best=0.019, cross=True),  # answers without citing; low cross-lingual score
+    answer_row(answered=False, cross=True),  # wrong refusal
+    answer_row("no-access (precise)", answered=False, best=0.01),  # refused: right
+    answer_row("no-access (broad)", cited=(1,), relevant=(), best=0.3),  # answered anyway: loosely related
+    answer_row("not-in-corpus", cited=(), relevant=(), best=0.005),  # answered without citing
+]
+
+
+def test_refusal_stats_count_right_and_wrong_refusals():
+    stats = refusal_stats(ROWS)
+    assert stats["refused"] == (1, 3)
+    assert stats["no-access (precise)"] == (1, 1)
+    assert stats["no-access (broad)"] == (0, 1)
+    assert stats["not-in-corpus"] == (0, 1)
+    assert stats["wrong_refusals"] == (1, 4)
+    assert stats["wrong_refusals_cross"] == (1, 2)
+
+
+def test_the_uncited_rule_turns_answers_without_citation_into_refusals():
+    stats = refusal_stats(ROWS, uncited_rule)
+    assert stats["not-in-corpus"] == (1, 1)  # gained
+    assert stats["wrong_refusals"] == (2, 4)  # and lost the uncited answerable one
+    assert stats["no-access (broad)"] == (0, 1)  # it cites a passage: the rule does not catch it
+
+
+def test_the_cutoff_rule_refuses_below_the_threshold_only():
+    assert refusal_stats(ROWS, cutoff_rule(0.01))["not-in-corpus"] == (1, 1)  # 0.005 < 0.01
+    assert refusal_stats(ROWS, cutoff_rule(0.01))["wrong_refusals"] == (1, 4)  # 0.019 stays
+    stats = refusal_stats(ROWS, cutoff_rule(0.02))
+    assert stats["wrong_refusals"] == (2, 4) and stats["wrong_refusals_cross"] == (2, 2)
+    assert refusal_stats(ROWS, cutoff_rule(0.0)) == refusal_stats(ROWS)  # no cut-off: what the app did
+
+
+def test_citation_stats_look_at_answers_to_answerable_questions_only():
+    stats = citation_stats(ROWS)
+    assert stats["answers"] == 3  # the refusal and the unanswerable rows are left out
+    assert stats["cite_any"] == 2
+    assert stats["cite_relevant"] == 1
+    assert stats["relevant_given"] == 3
+    assert (stats["cited"], stats["cited_relevant"]) == (2, 1)

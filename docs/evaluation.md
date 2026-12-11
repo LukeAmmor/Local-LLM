@@ -1,7 +1,7 @@
 # Evaluation (Phase 5)
 
-Status: in progress. The results (retrieval, access test, answers, RAGAS)
-are added step by step.
+Status: in progress. Retrieval, access test and answers are done; RAGAS
+and the final report come next.
 
 ## Test set
 
@@ -173,6 +173,144 @@ Two corrections made during this step, both found by reading the misses:
   pp. 10 and 28. Other questions on the public documents may have such
   gaps (the guide restates the guidelines), so the scores are a lower bound.
 
+## Answers (7 configurations)
+
+`uv run python -m app.evaluate answers` (results: eval/results/answers_summary.md;
+one line per question and configuration, with the 5 passages exactly as
+the LLM read them: eval/results/answers.jsonl). All 77 questions, each
+asked as its user_group, answered through the app's pipeline (qwen3:8b,
+temperature 0, 5 passages, the app's prompt). c800 needs a context of
+8,192 tokens (its prompts reach 4,515 tokens): it runs last, in two steps,
+with the reranker removed from the GPU before the LLM reloads at 8k.
+
+A **refusal** is the fixed "I don't know" sentence. **Wrong refusal** = an
+answerable question refused. The 16 no-access questions are split into 10
+precise ones (one rule, deadline or list) and 6 broad ones ("What are the
+company's policies on sexual harassment?"), the open point of Phase 2.
+
+| Config | Wrong refusals | Unanswerable refused | precise no-access | broad no-access | not in corpus | Cite a relevant passage | Citation precision | Median time (s) |
+|---|---|---|---|---|---|---|---|---|
+| c400 hybrid + rerank (app) | 0/53 | 19/24 | 9/10 | 3/6 | 7/8 | 94% | 86% | 3.0 |
+| c400 dense + rerank | 0/53 | 19/24 | 8/10 | 3/6 | 8/8 | 92% | 84% | 3.1 |
+| c400 hybrid | 1/53 | 21/24 | 10/10 | 4/6 | 7/8 | 85% | 79% | 1.9 |
+| c400 dense | 0/53 | 20/24 | 10/10 | 3/6 | 7/8 | 100% | 92% | 1.9 |
+| c256 hybrid + rerank | 0/53 | 19/24 | 9/10 | 3/6 | 7/8 | 91% | 77% | 2.7 |
+| c400-nohead hybrid + rerank | 1/53 | 16/24 | 8/10 | 2/6 | 6/8 | 94% | 85% | 3.1 |
+| c800 hybrid + rerank (8k) | 1/53 | 19/24 | 8/10 | 4/6 | 7/8 | 88% | 81% | 3.7 |
+
+"Cite a relevant passage": share of the answers to answerable questions
+whose citations include a passage from an expected page or section.
+"Citation precision": share of all cited passages that are relevant. Both
+are lower bounds (labels list the pages the writer found).
+
+Latency of the app's configuration (median, p90 in brackets, seconds):
+embed 0.24 (0.29), search 0.03 (0.04), rerank 0.78 (0.84), prompt reading
+0.61 (0.77, about 1,900 tokens at 3,100 tokens/s), answer writing 0.81
+(1.97, median 55 tokens), total **3.0 (4.2)**. Two of its 77 prompts were
+read slowly (391 and 787 tokens/s: brief GPU paging); 12 of 539 in the
+whole run, two of them badly (21.6 s and 10.0 s). The configurations after
+the first one sometimes read faster than the app would, because Ollama
+reuses its prompt cache when the same passages come back.
+
+What the numbers say:
+
+- **No wrong refusal in the app's configuration.** The three wrong
+  refusals of the whole run: two search misses (c800 hw-15: the passage is
+  at rank 24; c400 hybrid syn-answer-25: rank 10) and one LLM refusal
+  with the right passage first (c400-nohead, phase2-deadline-hr; rerank
+  score 0.015).
+- **The refusals fail on related subjects, not on missing documents.**
+  19 of 24 unanswerable questions are refused; the misses are mostly broad
+  no-access questions (3 of 6 answered anyway). Details in the open points.
+- **Dense + rerank still ties hybrid + rerank** (same refusals, 92% vs 94%
+  relevant citations): the answers show no difference either. **Dense
+  without the reranker** gives the best citation numbers here (100%
+  relevant, 92% precision) and is 1.1 s faster; with Recall@5 = 1.000 for
+  dense on this test set, the reranker's better ordering does not change
+  what the LLM can read. RAGAS (next step) compares the two on the answers'
+  faithfulness.
+- **Header:** without it, 16/24 refusals instead of 19/24 and one wrong
+  refusal; consistent with the small retrieval gain.
+- **Citations:** 98% of the app's answers cite a passage. Invalid
+  numbers (a passage that does not exist) were removed 8 times in 539
+  answers: hw-16 in 6 configurations (below), syn-answer-28 (c400 hybrid)
+  and phase2-harassment-procedure-all (c256).
+
+### Open point 1: answers that cite no passage
+
+In the whole run, one answerable question gets an answer that cites
+nothing: hw-16 ("Does a simple mistake in a document count as a fraudulent
+practice?"), in 6 of 7 configurations. The answer is right (it matches the
+reference answer and the two relevant passages were given); its only
+citation was "[10]", an invalid number (5 passages), probably copied from
+the footnote number "10" in the French guide's passage. No unanswerable
+question got an uncited answer. In the app's audit log, 1 of 21 answered
+questions cites nothing: "merci beaucoup" (small talk in a chat).
+
+Simulated rule "an answer that cites nothing counts as I don't know": 0
+refusals gained and 1 wrong refusal added in 6 of 7 configurations.
+
+### Open point 2: unanswerable questions answered anyway
+
+The app's configuration answers 5 of the 24:
+
+| Question | Kind | Asked as | What the answer does | Best rerank score |
+|---|---|---|---|---|
+| phase2-harassment-procedure-procurement | broad no-access | procurement | describes the procurement regulations' sexual harassment clauses (for contractors) as the procedure | 0.119 |
+| syn-broad-01 | broad no-access | procurement | same: the regulations' "prohibited practice" clauses as the company's policy | 0.172 |
+| syn-broad-03 | broad no-access | hr | IT security "steps" taken from the ITCILO code of conduct ("exercise due care") | 0.006 |
+| syn-noaccess-01 | precise no-access | procurement | a false accusation of sexual harassment "could be an obstructive practice" (World Bank guidelines) | 0.012 |
+| syn-absent-05 | not in corpus | procurement | the 3 + 2 year limit of framework agreements given as the limit of a credit-bail (leasing) contract | 0.418 |
+
+Every answer cites passages the asker may read: nothing leaks (access
+test: 0 leaked chunks). What fails is the refusal: the LLM presents a
+related rule from another domain as the answer. Other configurations add
+a worse case: the precise "délai" question asked as procurement is refused
+by the app, but answered by 4 of 7 configurations with procurement
+deadlines (dense + rerank: "quinze (15) Jours Ouvrables à compter de la
+date de publication de l'avis public d'attribution du marché"; the others:
+bidding deadlines), a confident wrong answer. Neither rule of the other
+open points catches most of these: they cite passages (open point 1), and
+3 of the 5 have a best rerank score above 0.1 (open point 3). Also seen:
+syn-absent-03 ("maximum password length in the ANSSI guide") is answered
+"the guidelines do not specify a maximum length" in 5 configurations: a
+correct refusal in substance, counted as an answer because it is not the
+fixed sentence.
+
+### Open point 3: rerank cut-off
+
+Rule simulated on the stored answers: "I don't know, without calling the
+LLM, when the best rerank score is below t" (exact: above t, the LLM gets
+the same passages). App's configuration:
+
+| Cut-off | Wrong refusals | of them cross-lingual | Unanswerable refused |
+|---|---|---|---|
+| none (the app) | 0/53 | 0/14 | 19/24 |
+| 0.01 | 0/53 | 0/14 | 20/24 |
+| 0.02 | 0/53 | 0/14 | 21/24 |
+| 0.05 | 3/53 | 2/14 | 21/24 |
+| 0.1 | 6/53 | 5/14 | 21/24 |
+| 0.2 | 7/53 | 6/14 | 23/24 |
+| 0.5 | 9/53 | 8/14 | 24/24 |
+
+The right answers with the lowest best scores are mostly cross-lingual:
+0.024 (ilo-complaint-recipient, French question, English policy), 0.024,
+0.034, 0.051, 0.069; at c256 and c400-nohead the lowest are 0.016 and
+0.015. Above 0.02 the cut-off starts refusing right answers, and the
+three answered unanswerable questions scoring 0.12-0.42 are only reached
+at 0.2-0.5, at the cost of 7-9 right answers. At 0.01 no configuration
+loses a right answer and each gains 0-3 refusals (the app: syn-broad-03);
+0.02 costs c256 one right answer.
+
+Decisions on the three open points: pending (the student decides; the app
+is unchanged).
+
+The run was stopped once by Claude Code because the computer ran low on
+RAM (421 of 539 answers written; Ollama's model process and Docker's WSL
+VM held about 26 GB together), and finished with `--resume`, which keeps
+the rows already written. Temperature 0 makes the result the same as one
+uninterrupted run. Pipeline time for the 539 answers: 27 minutes.
+
 ## Limitations
 
 - **The judge grades its own model.** RAGAS uses qwen3:8b, the model that
@@ -192,5 +330,9 @@ Two corrections made during this step, both found by reading the misses:
   be written on other pages (the French anti-corruption guide restates the
   English guidelines); a right passage on an unlisted page counts as a
   miss, so the retrieval scores are a lower bound.
+- **A refusal is counted only when it is the fixed sentence.** An answer
+  such as "The ANSSI guidelines do not specify a maximum length" refuses in
+  substance but counts as an answer; the answers' correctness is not
+  graded here (RAGAS, next step, judges faithfulness and relevance).
 - **Single-turn only.** The chat follow-up rewrite is not measured here
   (see docs/followup-rewrite.md).
