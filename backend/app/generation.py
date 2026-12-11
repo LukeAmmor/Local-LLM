@@ -23,7 +23,14 @@ The rules given to the LLM:
      evaluation) can tell a refusal from an answer. It says "the documents
      you have access to": it must not hint that a document the user may
      not read holds the answer;
-  4. answer in the language of the question, which app.langdetect detects
+  4. answer only if the passages answer the question asked: a passage about
+     a related but different subject or procedure is not an answer. Added
+     after the Phase 5 evaluation (docs/evaluation.md, open point 2): a
+     user without access to the right documents got a related rule from
+     another domain as the answer (procurement clauses for an HR question);
+     with the rule, 20 of 24 unanswerable test questions are refused
+     instead of 19, with no answerable question refused;
+  5. answer in the language of the question, which app.langdetect detects
      ("Write your answer in French"). The passages are often in the other
      language, and a small model tends to answer in the passages' language
      unless told. Short questions can be "unknown": the rule then says "in
@@ -62,8 +69,9 @@ Rules:
 1. Use only the information in the passages. Do not add facts from your own knowledge.
 2. After each sentence, cite the passage it comes from with its number in square brackets, like [2]. To cite several passages, write [1][3]. Only cite numbers from the list of passages.
 3. {idk_rule}
-4. {language_rule}
-5. Be concise: a short paragraph or a short list."""
+4. Answer only if the passages answer the question that was asked. A passage about a related but different subject or procedure does not answer it: then follow rule 3. Never present a rule written for another situation as the answer.
+5. {language_rule}
+6. Be concise: a short paragraph or a short list."""
 
 # A citation marker, with the spaces before it: "[2]" or "[1, 3]". "[1][3]" is two markers.
 CITATION = re.compile(r"(\s*)\[(\d+(?:\s*,\s*\d+)*)\]")

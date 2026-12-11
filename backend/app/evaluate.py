@@ -6,6 +6,7 @@ Commands (run from the repository root, after `uv run python -m app.testset buil
     uv run python -m app.evaluate answers     # answers of eval_answer_configs: refusals, citations, latency
     uv run python -m app.evaluate answers --ids hw-06,hw-15   # a few questions only (answers_trial.*)
     uv run python -m app.evaluate answers --resume   # finish a stopped run: keeps the rows already written
+    uv run python -m app.evaluate answers --name answers_promptrule   # an experiment: its own files
 RAGAS and the report come in the next steps of Phase 5.
 
 retrieval
@@ -414,7 +415,7 @@ def read_rows(path) -> list[dict]:
     return rows
 
 
-def run_answers(s: Settings, ids: list[str], resume: bool = False) -> int:
+def run_answers(s: Settings, ids: list[str], resume: bool = False, name: str | None = None) -> int:
     questions = load_testset(s)
     if ids:
         unknown = set(ids) - {q["id"] for q in questions}
@@ -437,7 +438,7 @@ def run_answers(s: Settings, ids: list[str], resume: bool = False) -> int:
 
     out = s.eval_results_dir
     out.mkdir(parents=True, exist_ok=True)
-    stem = "answers_trial" if ids else "answers"
+    stem = name or ("answers_trial" if ids else "answers")
     path = out / f"{stem}.jsonl"
     total = len(questions) * len(configs)
     planned = {(q["id"], f"{index}:{mode}") for q in questions for index, mode in configs}
@@ -681,12 +682,15 @@ def main() -> int:
     answers = commands.add_parser("answers", help="answers of eval_answer_configs: refusals, citations, latency")
     answers.add_argument("--ids", help="comma-separated question ids (a smoke run): writes answers_trial.*")
     answers.add_argument("--resume", action="store_true", help="keep the rows already written, answer the rest")
+    answers.add_argument("--name", help="results file name (default: answers; answers_trial with --ids), "
+                                        "e.g. answers_promptrule for an experiment")
     args = parser.parse_args()
     s = get_settings()
     if args.command == "retrieval":
         return run_retrieval(s)
     if args.command == "answers":
-        return run_answers(s, [i.strip() for i in args.ids.split(",")] if args.ids else [], args.resume)
+        ids = [i.strip() for i in args.ids.split(",")] if args.ids else []
+        return run_answers(s, ids, args.resume, args.name)
     return run_access(s, args.collection or s.qdrant_collection)
 
 

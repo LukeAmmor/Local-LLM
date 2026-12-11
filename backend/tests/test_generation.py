@@ -46,6 +46,7 @@ def test_prompt_numbers_passages_and_sets_the_language():
     assert system["role"] == "system" and user["role"] == "user"
     assert "Write your answer in French" in system["content"]
     assert IDK["fr"] in system["content"]
+    assert "related but different subject or procedure does not answer it" in system["content"]
     assert "[1] ILO Circular 543, p. 2\nReport it." in user["content"]
     assert "[2] Règlement, section: Plan de Passation\nLe plan." in user["content"]
     assert user["content"].endswith("Question: Que faire en cas de harcèlement ?")

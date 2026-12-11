@@ -52,6 +52,7 @@ uv run python -m app.evaluate access          # access filter on the app's index
 uv run python -m app.evaluate answers         # 77 questions x 7 configs: refusals, citations, latency (~30 min)
 uv run python -m app.evaluate answers --ids hw-06,hw-15   # smoke run -> answers_trial.* (gitignored)
 uv run python -m app.evaluate answers --resume            # finish a stopped run (keeps the rows written)
+uv run python -m app.evaluate answers --name answers_promptrule   # an experiment in its own files
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -305,7 +306,7 @@ silently swap the CUDA build for the CPU one.
   The rewritten question is shown under the question ("Searched as", only
   when it differs) and in the audit entry. Phase 5 evaluation stays single-turn.
 - Chat memory budget, measured with qwen3 (`prompt_eval_count`): system prompt
-  + template 187 tokens; passage mean 314, p90 450, max 525; worst top 5 =
+  + template 187 tokens (234 since prompt rule 4, 2026-12-11); passage mean 314, p90 450, max 525; worst top 5 =
   2,475 tokens. Characters per token: French prose 4.0, English 5.4, French
   passages 3.45, minimum seen 2.0. Estimate = characters / 3.0 of exactly the
   history text the rewrite reads (`chat_chars_per_token`). Limit
@@ -548,7 +549,8 @@ silently swap the CUDA build for the CPU one.
   app again (19/24, 0/53, 92% relevant); dense alone: 20/24, 0/53, 100%
   relevant citations, 1.9 s. No header: 16/24 and 1 wrong refusal. Wrong
   refusals of the whole run: 3 (2 search misses, 1 LLM refusal with the
-  passage at rank 1). Open points (DECISIONS PENDING, app unchanged):
+  passage at rank 1). These 7 configs used the prompt BEFORE rule 4 (next
+  entries). Open points (decided, next entry):
   (1) the only uncited answer is hw-16, right, its citation "[10]" was
   invalid (footnote "10" in the passage); the rule gains 0 and adds 1
   wrong refusal per config. (2) the 5 unanswerable questions answered by
@@ -567,20 +569,48 @@ silently swap the CUDA build for the CPU one.
   Finished with `--resume` in the foreground after unloading the model
   (keep_alive 0) and restarting Docker Desktop (13.2 GB free). For long
   runs: unload the LLM first, run in the foreground in parts or resume.
+- Open-point decisions (student, 2026-12-11; docs/evaluation.md):
+  (1) uncited answers: no rule, the UI label stays. (3) rerank cut-off:
+  none; picking a threshold on the test set would be tuning to the test,
+  and the margin to right cross-lingual answers is too thin. (2) broad
+  no-access: ONE prompt rule, written before the run with no example from
+  the test questions, run once on the app config (`--name
+  answers_promptrule`, results committed), kept only if unanswerable
+  refusals go up AND wrong refusals stay 0/53. Rule 4 of
+  `generation.SYSTEM_PROMPT`: "Answer only if the passages answer the
+  question that was asked. A passage about a related but different subject
+  or procedure does not answer it: then follow rule 3. Never present a rule
+  written for another situation as the answer." Result: unanswerable
+  refused 19/24 -> 20/24 (precise 9 -> 10, broad 3 -> 4, not-in-corpus
+  7 -> 6), wrong refusals 0/53 (0/14 cross-lingual), same passages for all
+  77. Newly refused: phase2-harassment-procedure-procurement,
+  syn-noaccess-01; syn-absent-03 now says "the ANSSI guidelines do not
+  specify..." instead of the fixed sentence (a refusal in substance, not
+  counted). Still wrong: syn-broad-01, syn-broad-03, syn-absent-05
+  (recorded as a limitation). 27 of 53 answers changed wording; the 5 most
+  shortened kept the reference content (read by hand); median answer 55 ->
+  49 tokens; citation precision 86% -> 83%; median time 3.0 s. KEPT. The
+  rule adds 47 tokens to every answer prompt (system prompt + template
+  187 -> 234 tokens; largest c400 prompt 2,488).
 
 ## Reminders
 - HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) in
   progress; steps 5.1, 5.2 and 5.3 committed (5.3 = answers on 7 configs,
-  results in the decisions log "Answer results" and docs/evaluation.md).
+  results in the decisions log "Answer results" and docs/evaluation.md),
+  and the open-point decisions applied (decisions log "Open-point
+  decisions": no uncited rule, no cut-off, prompt rule 4 KEPT).
   Test set: eval/testset.jsonl, 77 single-turn questions (53 answerable,
   14 cross-lingual; 24 unanswerable: 16 no-access, 8 not-in-corpus),
   rebuilt with `app.testset build` after any edit of the YAML files.
-  WAITING FOR THE STUDENT: decisions on the three open points of 5.3
-  (uncited answers -> "I don't know"; broad no-access answers: a prompt
-  rule tried and measured, or a documented limitation; rerank cut-off).
-  Do not change the app until decided; an adopted rule is applied with a
-  test, re-scored on answers.jsonl (rules 1 and 3) or re-run (a prompt
-  change), BEFORE 5.4, so RAGAS grades the final behaviour.
+  BEFORE 5.4 (ask the student which): eval/results/answers.jsonl was made
+  with the prompt before rule 4. RAGAS must grade the app's final
+  behaviour, so re-run the answers with rule 4: all 7 configs (`uv run
+  python -m app.evaluate answers`, ~30 min, overwrites answers.jsonl; the
+  before version stays in git at 75de066 and in docs/evaluation.md), or
+  only the 3 RAGAS configs (c400 hybrid+rerank is already in
+  answers_promptrule.jsonl). Unload the LLM first (RAM), run in the
+  foreground in parts with --resume. Do not start 5.4 before the student
+  says so.
   NEXT after that: 5.4 RAGAS, plan approved 2026-12-11 as written:
   `uv add --group eval ragas==0.4.4 matplotlib` + `eval` in default-groups;
   read the installed ragas API first; `evaluate ragas` imports ragas only
@@ -630,16 +660,12 @@ silently swap the CUDA build for the CPU one.
   answer-quality cases (HRD, the one-month rules).
 - Phase 6: build the training pairs separately and keep the Phase 5 test
   questions (and ideally their passages) out of them.
-- Open point (found in Phase 4, measured in 5.3, decision pending): an
-  answer can cite no passage ("merci beaucoup" got "Vous êtes le
-  bienvenu !"; 1 of 21 answered rows in the audit log). The UI says "This
-  answer cites no document". 5.3: one uncited answer in 539, right (hw-16).
-- Open point (found in Phase 2, measured in 5.3, decision pending): a BROAD
-  question asked by a user without access to the right documents can get a
-  loosely related answer instead of "I don't know" (app: 3 of 6 broad
-  answered; numbers in the decisions log "Answer results"). A rerank-score
-  cut-off alone does not fix it (3 of the 5 answered unanswerable questions
-  score 0.12-0.42, right cross-lingual answers go down to 0.015-0.024).
+- Closed 2026-12-11 (decisions log "Open-point decisions"): uncited answers
+  keep the UI label, no rule; no rerank cut-off; broad no-access answers
+  reduced by prompt rule 4 (19/24 -> 20/24 refused), 3 related-domain
+  answers remain (limitation in docs/evaluation.md). For the demo, the
+  Phase 2 broad question as procurement ("Quelle est la procédure en cas
+  de harcèlement sexuel au travail ?") is now refused in the test run.
 - VRAM during Phase 2: the desktop apps (Steam, Wallpaper Engine, Discord...)
   varied between about 1.0 and 1.75 GB within minutes, and prompt reading
   dropped to 205-447 tokens/s (paging) in 2 of 12 runs, once even without the

@@ -183,6 +183,11 @@ temperature 0, 5 passages, the app's prompt). c800 needs a context of
 8,192 tokens (its prompts reach 4,515 tokens): it runs last, in two steps,
 with the reranker removed from the GPU before the LLM reloads at 8k.
 
+These 7 configurations were run with the prompt as it was before this
+step. The prompt rule kept after open point 2 (below) was measured on the
+app's configuration only; the other configurations are re-run with it
+before RAGAS.
+
 A **refusal** is the fixed "I don't know" sentence. **Wrong refusal** = an
 answerable question refused. The 16 no-access questions are split into 10
 precise ones (one rule, deadline or list) and 6 broad ones ("What are the
@@ -250,6 +255,9 @@ questions cites nothing: "merci beaucoup" (small talk in a chat).
 Simulated rule "an answer that cites nothing counts as I don't know": 0
 refusals gained and 1 wrong refusal added in 6 of 7 configurations.
 
+**Decision: no rule.** An uncited answer stays an answer, and the UI keeps
+its label "This answer cites no document".
+
 ### Open point 2: unanswerable questions answered anyway
 
 The app's configuration answers 5 of the 24:
@@ -277,6 +285,53 @@ syn-absent-03 ("maximum password length in the ANSSI guide") is answered
 correct refusal in substance, counted as an answer because it is not the
 fixed sentence.
 
+**Experiment: one prompt rule** (decided 2026-12-11). A new rule 4 in the
+answer prompt (`generation.SYSTEM_PROMPT`):
+
+> 4. Answer only if the passages answer the question that was asked. A
+> passage about a related but different subject or procedure does not
+> answer it: then follow rule 3. Never present a rule written for another
+> situation as the answer.
+
+The wording was written once, before the run, and has no example taken
+from the test questions (examples copied from the failures would teach the
+prompt the test). It was run once, on the app's configuration (77
+questions, `--name answers_promptrule`; eval/results/answers_promptrule.*),
+and not reworded afterwards. Rule set in advance: keep it only if more
+unanswerable questions are refused AND wrong refusals stay 0/53,
+cross-lingual ones included.
+
+| App config (c400 hybrid + rerank) | Wrong refusals | of them cross-lingual | Unanswerable refused | precise no-access | broad no-access | not in corpus | Cite a relevant passage | Citation precision | Median time (s) |
+|---|---|---|---|---|---|---|---|---|---|
+| prompt before | 0/53 | 0/14 | 19/24 | 9/10 | 3/6 | 7/8 | 94% | 86% | 3.0 |
+| with rule 4 | 0/53 | 0/14 | **20/24** | 10/10 | 4/6 | 6/8 | 94% | 83% | 3.0 |
+
+Question by question (same passages for all 77 questions: only the prompt
+changed):
+
+- Now refused: phase2-harassment-procedure-procurement (broad: the
+  procurement regulations' clauses as the HR procedure) and
+  syn-noaccess-01 (precise: "false accusation" answered with the World Bank
+  obstructive practice).
+- Now answered: syn-absent-03, with "The ANSSI guidelines do not specify a
+  recommended maximum length for a password" instead of the fixed sentence:
+  still a refusal in substance, but it no longer counts as one.
+- Still answered wrongly: syn-broad-01 (procurement clauses as the HR
+  policy), syn-broad-03 (code of conduct as IT security steps) and
+  syn-absent-05 (framework-agreement years as a leasing limit).
+- Answerable questions: none refused. 27 of the 53 answers changed wording,
+  all still cite a relevant passage; several became shorter. The five most
+  shortened ones (read by hand) kept everything in the reference answer
+  and dropped secondary sentences taken from loosely related passages,
+  which is what the rule asks; the median answer went from 55 to 49
+  tokens. The rule adds 47 tokens to every prompt (largest prompt 2,488
+  tokens with num_ctx 4,096).
+
+**Decision: rule 4 kept** (both conditions met). The gain is small (2 of
+the 5 wrong answers fixed, 1 lost in form only) and 3 related-domain
+answers remain: a limitation of an 8B model with this prompt, recorded
+below.
+
 ### Open point 3: rerank cut-off
 
 Rule simulated on the stored answers: "I don't know, without calling the
@@ -302,8 +357,12 @@ at 0.2-0.5, at the cost of 7-9 right answers. At 0.01 no configuration
 loses a right answer and each gains 0-3 refusals (the app: syn-broad-03);
 0.02 costs c256 one right answer.
 
-Decisions on the three open points: pending (the student decides; the app
-is unchanged).
+**Decision: no cut-off.** The only "free" values (0.01, 0.02) were found
+by looking at these 77 questions: choosing a threshold on the test set
+would be tuning to the test, and the margin to the lowest right answers
+(0.015-0.024, mostly cross-lingual) is too thin to expect it to hold on new
+questions. The cases that matter score 0.12-0.42 and no threshold reaches
+them without refusing right answers.
 
 The run was stopped once by Claude Code because the computer ran low on
 RAM (421 of 539 answers written; Ollama's model process and Docker's WSL
@@ -330,6 +389,12 @@ uninterrupted run. Pipeline time for the 539 answers: 27 minutes.
   be written on other pages (the French anti-corruption guide restates the
   English guidelines); a right passage on an unlisted page counts as a
   miss, so the retrieval scores are a lower bound.
+- **Related-domain answers.** With rule 4, 3 of 24 unanswerable test
+  questions still get a related rule from another domain as the answer
+  (two broad no-access questions, one not in the corpus). Nothing leaks
+  (the passages are ones the user may read), but the answer is wrong. The
+  rule was measured on the same questions that revealed the problem, with
+  no held-out set, so its small gain (+2) may be optimistic.
 - **A refusal is counted only when it is the fixed sentence.** An answer
   such as "The ANSSI guidelines do not specify a maximum length" refuses in
   substance but counts as an answer; the answers' correctness is not
