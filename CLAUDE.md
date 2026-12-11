@@ -56,6 +56,7 @@ uv run python -m app.evaluate answers --name answers_promptrule   # an experimen
 uv run python -m app.evaluate ragas          # RAGAS on the stored answers, local judge (~1 h; eval group)
 uv run python -m app.evaluate ragas --ids phase2-deadline-hr,hw-06   # trial -> ragas_trial.* (gitignored)
 uv run python -m app.evaluate ragas --resume # finish a stopped run (keeps the answers already judged)
+uv run python -m app.evaluate report         # summary table + 4 charts for the slides (~10 s, no model; eval group)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -96,12 +97,16 @@ silently swap the CUDA build for the CPU one.
 - `eval/`: the Phase 5 test set. `README.md` (how to write and review
   questions), `candidates.yaml` (found in Phases 2-4), `handwritten.yaml`
   (the student's), `synthetic_review.yaml` (drafts by `app.synth`, reviewed),
-  `testset.jsonl` (built by `app.testset`); `results/` later. `finetune/`: Phase 6
+  `testset.jsonl` (built by `app.testset`), `ragas_handcheck.yaml` (the RAGAS
+  scores corrected by hand); `results/`: summaries, per-question rows and
+  `charts/` (committed). `finetune/`: Phase 6
 - Phase 5 code in `backend/app/`: `testset` (question format, checks, build),
   `synth` (drafts by the local LLM), `metrics` (relevance rule, Recall@k,
   MRR, nDCG; refusal and citation counts, the open-point rules simulated),
-  `evaluate` (CLI: retrieval, access, answers, ragas; report later),
-  `judge` (RAGAS adapters: Ollama judge, bge-m3 embeddings; eval group only);
+  `evaluate` (CLI: retrieval, access, answers, ragas, report),
+  `judge` (RAGAS adapters: Ollama judge, bge-m3 embeddings; eval group only),
+  `report` (summary table and the 4 charts, from the stored results;
+  matplotlib, eval group only);
   results in `eval/results/` (committed)
 
 ## Decisions log
@@ -674,25 +679,64 @@ silently swap the CUDA build for the CPU one.
   as: answers grounded; RAGAS cannot rank the 3 configs (gaps = 1-2
   verdicts); context metrics are not a retrieval measure here; app config
   unchanged.
+- Step 5.5 report (2026-12-11): `app.report` (`uv run python -m
+  app.evaluate report`, matplotlib, eval group) reads only the stored
+  results and eval/ragas_handcheck.yaml and writes
+  eval/results/report_summary.md (summary table, one row per answer
+  config; RAGAS as judged -> hand-checked) and 4 PNG charts (10 inches
+  wide, 200 dpi) in eval/results/charts/: retrieval (grouped bars,
+  Recall@5 next to MRR, axis from 0), refusals (unit chart: one cell per
+  question, same cell width in both panels, 24 unanswerable vs 53
+  answerable), latency (stacked MEAN seconds per stage, so the stages add
+  up; median total in brackets), ragas (dot plot: ring = as judged, dot =
+  after the hand check). Colours: the dataviz reference categorical
+  palette in its fixed order, validated (worst adjacent colour-blind
+  dE 11.8; 4 colours under 3:1 contrast on white, so the exact numbers
+  are in the tables of docs/evaluation.md). matplotlib's own font
+  (DejaVu Sans): the same picture on any machine. The summary is the
+  first section of docs/evaluation.md (table, 8 findings, charts, what it
+  means for the app, how to reproduce).
+  The 13 hand-checked RAGAS scores are data now (eval/ragas_handcheck.yaml:
+  11 faithfulness + c800 hw-15 context precision and recall); the report
+  stops if a listed score no longer matches ragas.jsonl. New numbers: c800
+  context means after the hand check 0.926 / 0.975 (as judged 0.945 /
+  0.984): with its one retrieval miss corrected, c800 has the lowest
+  context recall instead of the highest. Found while drawing the latency
+  chart: the LLM request takes about 0.3 s outside Ollama's prompt and
+  answer timers when the reranker was not on the GPU (no reranker; c800,
+  whose reranker is freed first) and 0.54-0.75 s when it was (cause not
+  investigated; stated in the docs). Per-origin Recall@5 added to the
+  limitations (sparse: synthetic 0.897, assisted 0.800, candidates 0.750;
+  dense 1.000 for every origin).
 
 ## Reminders
-- HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) in
-  progress; steps 5.1 to 5.4 committed (5.3 = answers on 7 configs,
-  results in the decisions log "Answer results" and docs/evaluation.md),
-  and the open-point decisions applied (decisions log "Open-point
-  decisions": no uncited rule, no cut-off, prompt rule 4 KEPT).
-  Test set: eval/testset.jsonl, 77 single-turn questions (53 answerable,
-  14 cross-lingual; 24 unanswerable: 16 no-access, 8 not-in-corpus),
-  rebuilt with `app.testset build` after any edit of the YAML files.
-  answers.jsonl was re-run with rule 4 for all 7 configs (decisions log
-  "Answers re-run with rule 4"; committed f625839), so RAGAS reads the
-  app's final behaviour.
-  5.4 RAGAS DONE (2026-12-11; decisions log "RAGAS results"):
-  ragas.jsonl + ragas_summary.md committed, docs/evaluation.md section
-  "RAGAS (3 configurations)" with the hand check, the judge error rate and
-  the limitation. Phase 5 rule: stop for the student's approval of 5.4.
-  NEXT: 5.5 report + charts (matplotlib, eval group). Do NOT start it
-  before the student says so.
+- HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) DONE:
+  steps 5.1 to 5.5 committed. The report is docs/evaluation.md (the
+  "Summary" section first: summary table, 8 findings, the 4 charts, what
+  it means for the app, how to reproduce; then each step in detail).
+  Charts for the slides: eval/results/charts/{retrieval,refusals,latency,
+  ragas}.png, redrawn by `uv run python -m app.evaluate report` (~10 s, no
+  model). Test set: eval/testset.jsonl, 77 single-turn questions (53
+  answerable, 14 cross-lingual; 24 unanswerable: 16 no-access, 8
+  not-in-corpus), rebuilt with `app.testset build` after any YAML edit.
+  After a new RAGAS run, redo the hand check (eval/ragas_handcheck.yaml),
+  or the report stops.
+  NEXT: Phase 6 (fine-tune the dense part of bge-m3). Plan PROPOSED on
+  2026-12-11, NOT approved: do not start Phase 6 before the student
+  approves it. Measured for the plan: split by document family (a
+  document and its translation stay together): train = procurement
+  regulations EN+FR + ANSSI hygiene EN+FR (668 chunks), test = ANSSI
+  ransomware, ITCILO conduct, ILO harassment policy, World Bank
+  anti-corruption EN+FR (121 chunks). 32 answerable Phase 5 questions
+  are entirely on test documents (none mixed), 21 on train documents.
+  11 train chunks have dense cosine >= 0.80 to a test chunk (10 from the
+  procurement regulations' fraud and corruption parts, which restate the
+  anti-corruption guidelines; 1 ANSSI hygiene chunk on updates, close to
+  the ransomware guide), 27 at >= 0.75: to drop from training. Base dense on the 32: MRR 0.891 / R@1 0.812 / R@5 1.000 with
+  the user's groups, 0.864 / 0.781 / 0.969 over the whole corpus (so
+  compare with MRR, R@1, nDCG@10). sentence-transformers 6.3, datasets,
+  accelerate and peft are installed (pulled in by FlagEmbedding) but are
+  not direct dependencies.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04

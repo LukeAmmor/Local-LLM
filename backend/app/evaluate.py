@@ -10,7 +10,8 @@ Commands (run from the repository root, after `uv run python -m app.testset buil
     uv run python -m app.evaluate ragas       # RAGAS on the stored answers, local judge (eval group)
     uv run python -m app.evaluate ragas --ids hw-06,hw-15   # the trial (ragas_trial.*)
     uv run python -m app.evaluate ragas --resume   # finish a stopped run: keeps the answers already judged
-The report and the charts come in the next step of Phase 5.
+    uv run python -m app.evaluate report      # summary table + 4 charts from the stored results
+                                              # (app.report; no model runs)
 
 retrieval
     The answerable questions of eval/testset.jsonl are asked as their
@@ -84,6 +85,11 @@ ragas
     With --ids: ragas_trial.jsonl and ragas_trial_summary.md (the trial).
     With --resume: the answers already in the file are kept and skipped (a
     run that was stopped); the summary covers every answer of the file.
+
+report
+    Reads the files above (and eval/ragas_handcheck.yaml), runs no model, and
+    writes the summary table (report_summary.md) and the charts for the
+    slides (charts/*.png): see app.report.
 """
 
 import argparse
@@ -873,6 +879,7 @@ def main() -> int:
     ragas = commands.add_parser("ragas", help="RAGAS on the stored answers, judged by the local LLM")
     ragas.add_argument("--ids", help="comma-separated question ids (the trial): writes ragas_trial.*")
     ragas.add_argument("--resume", action="store_true", help="keep the answers already judged, judge the rest")
+    commands.add_parser("report", help="summary table + charts from the stored results (no model runs)")
     args = parser.parse_args()
     s = get_settings()
     ids = [i.strip() for i in args.ids.split(",")] if getattr(args, "ids", None) else []
@@ -882,6 +889,9 @@ def main() -> int:
         return run_answers(s, ids, args.resume, args.name)
     if args.command == "ragas":
         return run_ragas(s, ids, args.resume)
+    if args.command == "report":
+        from app.report import run_report  # matplotlib: `eval` dependency group only
+        return run_report(s)
     return run_access(s, args.collection or s.qdrant_collection)
 
 

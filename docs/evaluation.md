@@ -1,7 +1,141 @@
 # Evaluation (Phase 5)
 
-Status: in progress. Retrieval, access test, answers and RAGAS are done;
-the final report comes next.
+Status: done (2026-12-11). This page is the evaluation report: the summary
+and the charts first, then each step in detail (test set, indexes, access
+test, retrieval, answers, RAGAS) and the limitations.
+
+## Summary
+
+The assistant was measured on 77 single-turn questions (53 answerable, 14
+of them cross-lingual; 24 unanswerable: 16 whose answer the asker may not
+read, 8 not in the corpus), each asked as a user of one department. Seven
+configurations of the question pipeline were compared from search to
+answer (qwen3:8b, temperature 0); the access filter was tested on its own.
+
+| Config | Recall@5 | MRR | Wrong refusals | Unanswerable refused | Cite a relevant passage | Citation precision | Median time (s) | Faithfulness: hand-checked (as judged) |
+|---|---|---|---|---|---|---|---|---|
+| c400 hybrid + rerank (app) | 1.000 | 0.932 | 0/53 | 20/24 | 94% | 83% | 3.0 | 0.967 (0.939) |
+| c400 dense + rerank | 1.000 | 0.932 | 0/53 | 20/24 | 92% | 85% | 2.9 | - |
+| c400 hybrid | 0.925 | 0.838 | 2/53 | 22/24 | 88% | 80% | 1.8 | - |
+| c400 dense | 1.000 | 0.896 | 0/53 | 20/24 | 98% | 92% | 1.9 | 0.984 (0.942) |
+| c256 hybrid + rerank | 1.000 | 0.914 | 0/53 | 19/24 | 94% | 78% | 2.7 | - |
+| c400-nohead hybrid + rerank | 1.000 | 0.923 | 1/53 | 19/24 | 92% | 81% | 2.9 | - |
+| c800 hybrid + rerank | 0.981 | 0.911 | 1/53 | 19/24 | 88% | 81% | 3.7 | 0.995 (0.947) |
+
+Recall@5 and MRR: the search alone, on the 53 answerable questions. Wrong
+refusals: answerable questions answered "I don't know" (lower is better);
+unanswerable refused: higher is better. Citations: the answers to
+answerable questions (lower bounds: labels list the pages the writer
+found). Median time: from the question to the end of the answer.
+Faithfulness: RAGAS with qwen3:8b as the local judge, run on 3
+configurations; the mean after the hand check of the judge, the judge's
+own in brackets. Generated with the charts by `uv run python -m
+app.evaluate report` (eval/results/report_summary.md).
+
+What the evaluation shows:
+
+1. **Nothing leaks.** 0 chunks of a document the user may not read, out of
+   103,545 returned (5 profiles x 3 search modes x 83 questions, 6 of them
+   written to talk past the rules). With the filter broken on purpose, the
+   same test reports 69,147 leaks. The filter is inside every Qdrant query,
+   so the LLM never receives a passage the user may not read.
+2. **The app answers when it should.** 0 of 53 answerable questions
+   refused, 94% of the answers cite a passage from an expected page, median
+   3.0 s per question.
+3. **Its weak spot: questions on a related subject.** 20 of 24
+   unanswerable questions get "I don't know". Of the 4 others, 3 are
+   answered with a rule written for another situation, from passages the
+   user may read (procurement's sexual harassment clauses for contractors
+   as "the company's policy", the ITCILO code of conduct as "IT security
+   steps", framework-agreement years as a leasing limit), and 1 is a
+   refusal in substance that is not the fixed sentence. Prompt rule 4
+   fixed 2 such answers; no rerank cut-off separates the rest from right
+   answers.
+4. **The search finds the answer; the order is what differs.** Recall@5 is
+   1.000 for dense search and for every reranked configuration at 400 and
+   256 tokens (a ceiling: the access filter leaves 51 to 598 chunks per
+   user). The reranker gives the best order (MRR 0.932, the answer first
+   for 47 of 53). Sparse search fails across languages (Recall@5 0.50 on
+   the 14 cross-lingual questions) and pulls hybrid below dense when there
+   is no reranker.
+5. **Simpler configurations do as well on this test set.** Dense + rerank
+   ties the app on every measure. Dense alone refuses no answerable
+   question, cites best (98% relevant, 92% precision) and is 1.1 s faster:
+   when the right passage is already in the top 5, a better order does not
+   change the answer.
+6. **Chunk size and header: small effects.** 256 tokens matches 400; 800
+   tokens loses one question (a search miss) and needs an 8k context (3.7
+   s). Without the header, the order and the refusals are slightly worse
+   (19/24, 1 wrong refusal).
+7. **RAGAS: the answers are grounded, but it cannot rank the
+   configurations.** The 11 lowest faithfulness scores were all judge
+   errors; corrected, faithfulness is 0.967 to 0.995. The gaps between the
+   3 configurations are one or two judge verdicts, smaller than the
+   corrections.
+8. **Where the time goes** (the app, mean 3.2 s): the LLM 2.1 s (reading
+   the prompt 0.63, writing the answer 0.94, the rest of the request
+   0.54), the reranker 0.79 s, embedding the question on the CPU 0.25 s,
+   the search 0.02 s.
+
+### Charts (for the slides)
+
+PNG, 2,000 pixels wide, in eval/results/charts/; every chart's numbers
+are in a table of this page.
+
+![Recall@5 and MRR of the 4 indexes x search modes](../eval/results/charts/retrieval.png)
+
+Retrieval: Recall@5 is at its ceiling for most configurations; MRR (how
+high the first right passage is ranked) separates them, and the reranker
+leads at every chunk size.
+
+![One cell per question: "I don't know" to the 24 unanswerable and the 53 answerable questions, 7 configurations](../eval/results/charts/refusals.png)
+
+Refusals: each cell is one question, with the same width in both panels;
+the app refuses 20 of 24 unanswerable questions and none of the 53
+answerable ones. Its 4 misses: 2 of the 6 broad no-access questions and 2
+of the 8 not in the corpus.
+
+![Mean seconds per stage, 7 configurations](../eval/results/charts/latency.png)
+
+Latency: the reranker and the LLM take most of the time; the search
+itself takes 0.02 s.
+
+![RAGAS means as judged by qwen3:8b and after the hand check, 3 configurations](../eval/results/charts/ragas.png)
+
+RAGAS: the hand check moves the means more than the differences between
+the configurations. The 13 corrected scores are listed in
+eval/ragas_handcheck.yaml.
+
+### What it means for the app
+
+- **The app's configuration stays**: 400-token chunks with header, hybrid
+  search + rerank, prompt rule 4, no rerank cut-off, no rule for uncited
+  answers (decisions of 2026-12-04 and 2026-12-11, in the sections below).
+- **Dense + rerank is the documented simpler alternative**, with the same
+  results. Sparse search is meant for exact terms, names and numbers;
+  few test questions depend on them, so this test set can show neither its
+  value nor its uselessness.
+- **For a CPU-only server (Phase 7)**: the reranker takes about 50 s for
+  30 passages on the CPU (Phase 0). On this test set, dense search without
+  the reranker lost no answerable question and cited best, so it is the
+  measured fallback (or a reranker over fewer candidates).
+- **For Phase 6** (fine-tuning the dense embedder): Recall is at its
+  ceiling here, so the comparison needs the rank-based metrics (MRR,
+  nDCG@10) and test questions on documents the training never saw.
+
+### How to reproduce
+
+```powershell
+uv run python -m app.testset build             # eval/testset.jsonl from the 3 YAML files
+uv run python -m app.ingest --collection kb_c256 --chunk-size 256   # the 3 experiment indexes
+uv run python -m app.ingest --collection kb_c800 --chunk-size 800
+uv run python -m app.ingest --collection kb_c400_nohead --no-header
+uv run python -m app.evaluate access           # the access filter: 0 leaked chunks expected
+uv run python -m app.evaluate retrieval        # 17 configurations, search only
+uv run python -m app.evaluate answers          # 539 answers, about 30 min (unload other GPU users first)
+uv run python -m app.evaluate ragas            # about 1 h of judge time; stop and go on with --resume
+uv run python -m app.evaluate report           # summary table + 4 charts from the stored results, ~10 s
+```
 
 ## Test set
 
@@ -227,7 +361,12 @@ are lower bounds (labels list the pages the writer found).
 Latency of the app's configuration, current prompt (median, p90 in
 brackets, seconds): embed 0.24 (0.29), search 0.02 (0.04), rerank 0.79
 (0.83), prompt reading 0.61 (0.78, about 1,950 tokens at 3,100 tokens/s),
-answer writing 0.71 (1.80, median 49 tokens), total **3.0 (4.1)**. No
+answer writing 0.71 (1.80, median 49 tokens), total **3.0 (4.1)**. The
+LLM request also takes time outside Ollama's own prompt and answer timers:
+about 0.3 s per question in the configurations where the reranker was not
+on the GPU (no reranker, or c800, whose reranker leaves the GPU before the
+answers), 0.54 to 0.75 s where it was (the app: 0.55 s median). Seen in
+the stored timings, cause not investigated. No
 prompt of the current run was read slowly (0 of 539); the first run had
 12 of 539 under 1,000 tokens/s (brief GPU paging), two of them badly
 (21.6 s and 10.0 s). The configurations after the first one sometimes read
@@ -250,9 +389,10 @@ What the numbers say (current prompt):
   c400-nohead 16 -> 19; dense, c256 and c800 unchanged), wrong refusals
   3 -> 4 of 371 (hw-02 above).
 - **The refusals fail on related subjects, not on missing documents.**
-  20 of 24 unanswerable questions are refused by the app; the misses are
-  mostly broad no-access questions (2 of 6 answered anyway). Details in the
-  open points.
+  20 of 24 unanswerable questions are refused by the app; the 4 misses are
+  2 of the 6 broad no-access questions and 2 of the 8 not in the corpus
+  (one of them a refusal in substance, not the fixed sentence). Details in
+  the open points.
 - **Dense + rerank still ties hybrid + rerank** (20/24 and 0/53 both, 92%
   vs 94% relevant citations): the answers show no difference either.
   **Dense without the reranker** gives the best citation numbers here (98%
@@ -424,11 +564,17 @@ text).
 - **Context recall**: the reference answer split into statements; share
   found in the passages.
 
-| Config | Faithfulness | Faithfulness, hand-checked scores corrected | Answer relevancy | Context precision | Context recall |
-|---|---|---|---|---|---|
-| c400 hybrid + rerank (app) | 0.939 | 0.967 | 0.886 | 0.959 | 0.981 |
-| c400 dense | 0.942 | 0.984 | 0.887 | 0.950 | 0.981 |
-| c800 hybrid + rerank (8k) | 0.947 | 0.995 | 0.872 | 0.945 | 0.984 |
+| Config | Faithfulness | after the hand check | Answer relevancy | Context precision | after the hand check | Context recall | after the hand check |
+|---|---|---|---|---|---|---|---|
+| c400 hybrid + rerank (app) | 0.939 | 0.967 | 0.886 | 0.959 | 0.959 | 0.981 | 0.981 |
+| c400 dense | 0.942 | 0.984 | 0.887 | 0.950 | 0.950 | 0.981 | 0.981 |
+| c800 hybrid + rerank (8k) | 0.947 | 0.995 | 0.872 | 0.945 | 0.926 | 0.984 | 0.975 |
+
+"After the hand check": the means with the 13 scores found wrong
+(below) replaced by the right ones, listed in eval/ragas_handcheck.yaml;
+the other scores were not read by hand, and answer relevancy was not
+checked. `app.evaluate report` recomputes these means and stops if a
+listed score no longer matches ragas.jsonl.
 
 53 answers per configuration; c800 has 52 for faithfulness and answer
 relevancy (hw-15 is a wrong refusal: no answer to grade). No judge
@@ -471,7 +617,9 @@ context precision = 1.0 (3 of 5 verdicts wrong: "the context discusses the
 prohibition of submitting multiple offers") and context recall = 0.5 (1 of
 2 wrong: "le contexte mentionne que..."); both should be 0. The judge read
 the reference answer's fact into the passages. So c800, the only
-configuration with a retrieval miss, has the highest context recall.
+configuration with a retrieval miss, has the highest context recall as
+judged (0.984); with this one answer corrected it has the lowest (0.975),
+in line with the page-level Recall.
 
 Beyond that sample, the two context recall scores of 0.0 where our labels
 say a relevant passage was given were also read, and **the judge is right
@@ -533,8 +681,11 @@ runs).
   and the synthetic ones by qwen3:8b. An LLM tends to reuse the document's
   wording, which helps the search (sparse search most) and may overestimate
   retrieval quality. Each question was checked by the student, and the
-  cross-lingual questions share no wording with their document. The results
-  are also reported per origin, to see the effect.
+  cross-lingual questions share no wording with their document. Recall@5
+  by origin on the app's index (eval/results/retrieval_summary.md): dense
+  1.000 for every origin; sparse 0.897 on the synthetic questions, 0.800 on
+  the assisted ones and 0.750 on the 4 answerable candidates. The effect
+  shows for keyword search only, and is small at this size.
 - **Small test set.** 77 questions, 53 answerable: one question is 1.9
   points of Recall, and differences of a few points between two
   configurations are within noise.

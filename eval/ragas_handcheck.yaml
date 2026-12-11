@@ -1,0 +1,42 @@
+# RAGAS scores read by hand and found wrong (step 5.4, 2026-12-11).
+#
+# Each entry: the stored RAGAS score (checked against eval/results/ragas.jsonl
+# by `app.evaluate report`, which stops if it no longer matches, e.g. after a
+# new RAGAS run) and the right score, found by reading the answer, the
+# judge's statements and verdicts, and the 5 passages. The report and its chart show
+# the means with these scores replaced. Which answers were read, and why:
+# docs/evaluation.md, "Hand check of the judge".
+#
+# Faithfulness: the 11 scores under 0.75 (the 10 lowest and one tie). All
+# were wrong: every answer is supported by its passages.
+# Context metrics: the only answer whose passages miss the relevant page
+# (c800 hw-15). The two context recall scores of 0.0 that were also read
+# were right, so they are not listed.
+
+corrections:
+  - {config: "c400:hybrid+rerank", id: syn-answer-25, metric: faithfulness, ragas: 0.0, corrected: 1.0,
+     why: 'statement step dropped "for law changes"; then rejected "after this period", the passage''s own wording'}
+  - {config: "c800:hybrid+rerank", id: syn-answer-25, metric: faithfulness, ragas: 0.0, corrected: 1.0,
+     why: "same as c400:hybrid+rerank"}
+  - {config: "c400:dense", id: syn-answer-08, metric: faithfulness, ragas: 0.25, corrected: 1.0,
+     why: '"no outside activity without prior authorization" split into 3 statements without "without authorization"'}
+  - {config: "c400:dense", id: hw-01, metric: faithfulness, ragas: 0.5, corrected: 1.0,
+     why: 'nominal-value exception rejected; the passage''s "if more than of nominal value" is that exception'}
+  - {config: "c400:dense", id: phase2-deadline-hr, metric: faithfulness, ragas: 0.5, corrected: 1.0,
+     why: '"within six months" rejected; the passage says "shall ... within 6 months"'}
+  - {config: "c400:dense", id: syn-answer-25, metric: faithfulness, ragas: 0.5, corrected: 1.0,
+     why: "as for c400:hybrid+rerank (the second statement accepted here)"}
+  - {config: "c400:hybrid+rerank", id: ilo-complaint-recipient, metric: faithfulness, ragas: 0.5, corrected: 1.0,
+     why: '"address it to HRD" rejected, the same claim reworded accepted'}
+  - {config: "c800:hybrid+rerank", id: syn-answer-13, metric: faithfulness, ragas: 0.5, corrected: 1.0,
+     why: '"restricted or deactivated" split into two obligations; one accepted, the other rejected'}
+  - {config: "c800:hybrid+rerank", id: hw-10, metric: faithfulness, ragas: 0.6667, corrected: 1.0,
+     why: '"do not plug it in" rejected; the passage''s own example is a stick "collected in a public area"'}
+  - {config: "c800:hybrid+rerank", id: hw-11, metric: faithfulness, ragas: 0.6667, corrected: 1.0,
+     why: '"unless otherwise extended" turned into "if there is a different agreement"'}
+  - {config: "c800:hybrid+rerank", id: hw-20, metric: faithfulness, ragas: 0.6667, corrected: 1.0,
+     why: '"commits a fault" rejected because the passage says "un délit" (an offence)'}
+  - {config: "c800:hybrid+rerank", id: hw-15, metric: context_precision, ragas: 1.0, corrected: 0.0,
+     why: 'no passage contains the rule ("plus d''une offre", "variante", "irrecevable"); 3 of 5 verdicts wrong'}
+  - {config: "c800:hybrid+rerank", id: hw-15, metric: context_recall, ragas: 0.5, corrected: 0.0,
+     why: 'same passages; "le contexte mentionne que..." (1 of 2 verdicts wrong)'}
