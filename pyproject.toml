@@ -25,13 +25,20 @@ dependencies = [
 # plain `uv sync` / `uv run` install and keep the CUDA build.
 #   Windows dev machine (RTX 5060, Blackwell):  uv sync
 #   Linux server without GPU:                   uv sync --no-default-groups --group cpu
+# The `eval` group (Phase 5: RAGAS and the charts) is only for the evaluation on
+# the dev machine; ragas pulls LangChain and the OpenAI client, never imported by
+# the app. The Linux command above leaves it out.
 [dependency-groups]
 dev = ["pytest>=9.2"]
 cu130 = ["torch==2.14.1"]
 cpu = ["torch==2.14.1"]
+eval = [
+    "matplotlib>=3.11.2",
+    "ragas==0.4.4",
+]
 
 [tool.uv]
-default-groups = ["dev", "cu130"]
+default-groups = ["dev", "cu130", "eval"]
 conflicts = [[{ group = "cpu" }, { group = "cu130" }]]
 
 [tool.uv.sources]

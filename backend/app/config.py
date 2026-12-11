@@ -191,6 +191,17 @@ class Settings(BaseSettings):
     # Rerank cut-offs simulated by the answers summary (the app has none):
     # "best rerank score < t -> I don't know, without calling the LLM".
     eval_rerank_cutoffs: list[float] = [0.001, 0.003, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]
+    # app.evaluate ragas (step 5.4): RAGAS on the stored answers, judged by the
+    # local LLM (llm_model; no external judge). Configs from eval_answer_configs.
+    ragas_configs: list[str] = ["c400:hybrid+rerank", "c400:dense", "c800:hybrid+rerank"]
+    # One context window for every config, so the judge is the same for all:
+    # c800's 5 passages (up to ~4,500 tokens) + the RAGAS instructions need 8k.
+    judge_num_ctx: int = 8192
+    judge_num_predict: int = 2048  # longest judge reply (faithfulness lists every statement)
+    judge_timeout_s: float = 600.0
+    # Answer relevancy asks the LLM for questions the answer would fit, this
+    # many times. At temperature 0 every try gives the same question: 1.
+    ragas_relevancy_questions: int = 1
 
     @property
     def eval_results_dir(self) -> Path:

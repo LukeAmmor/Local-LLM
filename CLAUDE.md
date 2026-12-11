@@ -53,6 +53,8 @@ uv run python -m app.evaluate answers         # 77 questions x 7 configs: refusa
 uv run python -m app.evaluate answers --ids hw-06,hw-15   # smoke run -> answers_trial.* (gitignored)
 uv run python -m app.evaluate answers --resume            # finish a stopped run (keeps the rows written)
 uv run python -m app.evaluate answers --name answers_promptrule   # an experiment in its own files
+uv run python -m app.evaluate ragas          # RAGAS on the stored answers, local judge (~1 h; eval group)
+uv run python -m app.evaluate ragas --ids phase2-deadline-hr,hw-06   # trial -> ragas_trial.* (gitignored)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -97,7 +99,8 @@ silently swap the CUDA build for the CPU one.
 - Phase 5 code in `backend/app/`: `testset` (question format, checks, build),
   `synth` (drafts by the local LLM), `metrics` (relevance rule, Recall@k,
   MRR, nDCG; refusal and citation counts, the open-point rules simulated),
-  `evaluate` (CLI: retrieval, access, answers; ragas, report later);
+  `evaluate` (CLI: retrieval, access, answers, ragas; report later),
+  `judge` (RAGAS adapters: Ollama judge, bge-m3 embeddings; eval group only);
   results in `eval/results/` (committed)
 
 ## Decisions log
@@ -441,7 +444,8 @@ silently swap the CUDA build for the CPU one.
 - Packages approved for Phase 5: ragas (0.4.4, pulls 43 packages incl.
   LangChain/LangGraph/LangSmith/OpenAI client, evaluation only) and
   matplotlib, in a dependency group `eval`: default on Windows, left out on
-  the Linux server. Not added yet (first needed for RAGAS and the charts).
+  the Linux server. Added 2026-12-11 (49 new packages in uv.lock, no
+  existing version changed; torch still 2.14.1+cu130).
   RAGAS sends anonymous usage statistics unless RAGAS_DO_NOT_TRACK=true: set
   in code before the import.
 - Test set format (`app.testset`): fields id, question, language,
@@ -605,6 +609,47 @@ silently swap the CUDA build for the CPU one.
   rule 4 ("Non" vs reference "Oui"): a refusal instead of a wrong answer.
   App: 0/53, 94% cite a relevant passage, precision 83%, median 3.0 s
   (p90 4.1). Dense + rerank still ties the app; dense alone 98% / 92%.
+- Step 5.4 RAGAS code (2026-12-11, committed after the student approved
+  the trial): `app/judge.py` = `OllamaJudge`
+  (ragas `InstructorBaseRagasLLM`: one Ollama request through
+  `generation.chat_stream`, `format` = the reply model's JSON schema,
+  num_ctx `judge_num_ctx` 8192, temperature 0, think off, truncate false;
+  every call recorded) and `BgeEmbeddings` (ragas `BaseRagasEmbedding`,
+  the app's own `Embedder` on the CPU: same bge-m3 dense vectors, NOT
+  sentence-transformers as the plan said, one code path less). Metrics
+  from `ragas.metrics.collections`: Faithfulness, AnswerRelevancy
+  (strictness `ragas_relevancy_questions` = 1: at temperature 0 the 3
+  default tries are identical), ContextPrecisionWithReference,
+  ContextRecall; 9 judge calls per answer. `evaluate ragas`: each metric
+  on its own (time + calls), a wrong refusal gets no faithfulness/answer
+  relevancy (status "refusal"), judge errors recorded as "failed" and the
+  run goes on. Checked: importing ragas sends nothing (its batcher only
+  posts queued events, track() checks RAGAS_DO_NOT_TRACK), the tiktoken
+  tokenizer is lazy and unused by these metrics.
+- RAGAS trial (2026-12-11, 5 questions x 3 configs = 15 answers;
+  eval/results/ragas_trial.*, gitignored): 4.9 min wall, 132 judge
+  calls, 0 failed, 0 NaN, 0 replies cut, 1 refusal (c800 hw-15, the
+  search miss). Seconds per answer ~19-20 (faithfulness 8.1 median, 2
+  calls; answer relevancy 1.3; context precision 6.9, 5 calls; context
+  recall 3.3). Full run (159 answers) estimated at 0.9 h. Largest judge
+  prompt 5,740 of 8,192 (context recall, c800); worst case over all 53
+  c800 answers about 5,750 (answer prompt 4,562 + ~1,180 of RAGAS
+  instructions); largest reply 598 tokens. Reading speed healthy (one
+  call at 791 tokens/s). Means: app faithfulness 0.90, relevancy 0.89,
+  context precision 0.87, recall 1.00; c400 dense 0.95 / 0.91 / 0.86 /
+  1.00; c800 1.00 (4) / 0.91 / 0.93 / 0.90. Verdicts read by hand: the
+  two faithfulness 0.75 scores of the app are JUDGE errors (hw-17: the
+  statement step turned "exercising the right to terminate" into "must
+  have the right to terminate", then rejected it; hw-15: "ne peut pas
+  déposer deux offres" rejected although passage [1] says "ne peut
+  remettre plus d'une Offre"); c400 dense hw-17 = 1.0, right. So one
+  wrong verdict = -0.25 on a 4-statement answer, and the trial's dense
+  0.95 vs app 0.90 is that error alone. Context metrics are LENIENT: c800
+  hw-15's 5 passages do not contain the rule (no "plus d'une offre",
+  "variante", "irrecevable"), yet context precision 1.0 (verdicts
+  1,1,1,0,0) and recall 0.5 ("le contexte mentionne..."): the judge reads
+  the reference's fact into the passages. Our page-level Recall/MRR got it
+  right (first relevant rank 24).
 
 ## Reminders
 - HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) in
@@ -616,25 +661,20 @@ silently swap the CUDA build for the CPU one.
   14 cross-lingual; 24 unanswerable: 16 no-access, 8 not-in-corpus),
   rebuilt with `app.testset build` after any edit of the YAML files.
   answers.jsonl was re-run with rule 4 for all 7 configs (decisions log
-  "Answers re-run with rule 4"), so RAGAS reads the app's final behaviour.
-  NEXT: 5.4 RAGAS, plan approved 2026-12-11 as written:
-  `uv add --group eval ragas==0.4.4 matplotlib` + `eval` in default-groups;
-  read the installed ragas API first; `evaluate ragas` imports ragas only
-  inside the command, RAGAS_DO_NOT_TRACK=true before the import; judge
-  adapter `app/judge.py` through `generation.chat_stream` (think off,
-  temperature 0, truncate false), judge num_ctx 8192 for all three
-  configs, one request at a time, LLM alone on the GPU; answer relevancy
-  embeddings = bge-m3 dense on the CPU (sentence-transformers); LLM and
-  embeddings passed to every metric (no OpenAI fallback); inputs from
-  answers.jsonl ([n] removed from the answer, the 5 passages label + text,
-  reference answer); 53 answerable x c400 hybrid+rerank, c400 dense, c800
-  hybrid+rerank; refusal NaNs counted apart from judge failures;
-  ragas.jsonl written row by row + ragas_summary.md + docs section.
-  FIRST the 5-question trial (phase2-deadline-hr, hw-06, hw-15,
-  syn-answer-03, hw-17 x 3 configs = 15 samples, ~8-18 min) with time per
-  metric, largest prompt vs 8192, reading speed, failures, 2-3
-  faithfulness verdicts read by hand; stop before the full run (~1.5-3 h).
-  Then 5.5 report + charts. Stop for approval after each step.
+  "Answers re-run with rule 4"; committed f625839), so RAGAS reads the
+  app's final behaviour.
+  5.4 RAGAS: code written and the 5-question trial run (decisions log
+  "Step 5.4 RAGAS code" and "RAGAS trial"), committed with the eval
+  group. NEXT (approved 2026-12-11): `--resume` for `ragas`, the full run
+  (159 answers, ~1 h) in the foreground in ~9-minute parts; hand-check
+  the 10 lowest faithfulness scores and the context scores of answers
+  whose passages miss the relevant page; judge error rate next to the
+  averages; docs/evaluation.md RAGAS section; commit. Do not start 5.5. Report the judge's measured
+  errors (decisions log "RAGAS trial") with the scores: faithfulness
+  errors go both ways, the context metrics are lenient; our page-level
+  retrieval metrics stay the primary retrieval measure.
+  Then docs/evaluation.md section, commit, and 5.5 report + charts. Stop
+  for approval after each step.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04

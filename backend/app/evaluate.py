@@ -7,7 +7,9 @@ Commands (run from the repository root, after `uv run python -m app.testset buil
     uv run python -m app.evaluate answers --ids hw-06,hw-15   # a few questions only (answers_trial.*)
     uv run python -m app.evaluate answers --resume   # finish a stopped run: keeps the rows already written
     uv run python -m app.evaluate answers --name answers_promptrule   # an experiment: its own files
-RAGAS and the report come in the next steps of Phase 5.
+    uv run python -m app.evaluate ragas       # RAGAS on the stored answers, local judge (eval group)
+    uv run python -m app.evaluate ragas --ids hw-06,hw-15   # the trial (ragas_trial.*)
+The report and the charts come in the next step of Phase 5.
 
 retrieval
     The answerable questions of eval/testset.jsonl are asked as their
@@ -61,9 +63,28 @@ answers
     With --resume: the rows already in the file are kept and their question x
     configuration is skipped (a run that was stopped). Temperature 0: the
     answers are the ones a single run gives.
+
+ragas
+    RAGAS on the stored answers (answers.jsonl) of the answerable questions,
+    for the configurations of the setting ragas_configs, judged by the local
+    LLM (app.judge: qwen3:8b, think off, temperature 0, judge_num_ctx 8192
+    for every config, one request at a time; answer relevancy compares
+    bge-m3 vectors). Four metrics: faithfulness, answer relevancy, context
+    precision (with the reference answer) and context recall. Each metric
+    runs on its own, so its time and judge calls are measured. A wrong
+    refusal ("I don't know" to an answerable question) gets no faithfulness
+    and no answer relevancy (status "refusal"); the context metrics do not
+    read the answer and are computed. A judge error (prompt too long, reply
+    cut, Ollama error) is recorded as "failed" with its reason, and the run
+    goes on. Written to eval/results/ (one row at a time):
+        ragas.jsonl            one line per answer: the 4 scores, the time
+                               and judge calls of each metric, every judge reply
+        ragas_summary.md       means per config, the judge's cost, failures
+    With --ids: ragas_trial.jsonl and ragas_trial_summary.md (the trial).
 """
 
 import argparse
+import asyncio
 import gc
 import json
 import math
@@ -82,6 +103,7 @@ from app.db import IndexedDocument, get_engine
 from app.embeddings import Embedder
 from app.generation import load_model, passage_label
 from app.manifest import load_manifest
+from app.memory import strip_citations
 from app.metrics import (UNANSWERABLE_KINDS, citation_stats, cutoff_rule, first_relevant_rank, is_relevant,
                          ndcg_at, recall_at, reciprocal_rank, refusal_stats, uncited_rule)
 from app.pipeline import RagPipeline
@@ -672,6 +694,156 @@ def answers_summary(rows: list[dict], questions: list[dict], s: Settings) -> str
     return "\n".join(lines) + "\n"
 
 
+# --- ragas -------------------------------------------------------------------
+
+METRIC_INPUTS = {  # the inputs each RAGAS metric reads (the arguments of its ascore())
+    "faithfulness": ("user_input", "response", "retrieved_contexts"),
+    "answer_relevancy": ("user_input", "response"),
+    "context_precision": ("user_input", "reference", "retrieved_contexts"),
+    "context_recall": ("user_input", "retrieved_contexts", "reference"),
+}
+ANSWER_METRICS = ("faithfulness", "answer_relevancy")  # they grade the answer: not for "I don't know"
+
+
+def ragas_inputs(row: dict, reference: str) -> dict:
+    """What RAGAS reads for one stored answer: the question, the answer without its [n]
+    markers, the passages exactly as the LLM read them (label, new line, text), the reference."""
+    return {
+        "user_input": row["question"],
+        "response": strip_citations(row["answer"] or ""),
+        "retrieved_contexts": [f"{p['label']}\n{p['text']}" for p in row["passages"]],
+        "reference": reference,
+    }
+
+
+def score_one(judge, name: str, metric, row: dict, inputs: dict) -> dict:
+    """One metric on one answer: its value (None when not computed), status, time, judge calls."""
+    if name in ANSWER_METRICS and not row["answered"]:
+        return {"value": None, "status": "refusal", "seconds": 0.0, "calls": 0}
+    judge.metric = name
+    first_call = len(judge.calls)
+    start = time.perf_counter()
+    try:
+        value = asyncio.run(metric.ascore(**{key: inputs[key] for key in METRIC_INPUTS[name]})).value
+        status = "ok" if not math.isnan(value) else "nan"  # NaN: e.g. no statement found in the answer
+    except Exception as error:  # a judge failure (prompt too long, reply cut, Ollama error): noted, run goes on
+        value, status = None, f"failed: {type(error).__name__}: {' '.join(str(error).split())[:200]}"
+    return {"value": round(value, 4) if status == "ok" else None, "status": status,
+            "seconds": round(time.perf_counter() - start, 2), "calls": len(judge.calls) - first_call}
+
+
+def run_ragas(s: Settings, ids: list[str]) -> int:
+    from app.judge import BgeEmbeddings, OllamaJudge, make_metrics  # ragas: `eval` dependency group only
+
+    answers = read_rows(s.eval_results_dir / "answers.jsonl")
+    references = {q["id"]: q["reference_answer"] for q in load_testset(s)}
+    rows = [r for r in answers if r["answerable"] and r["config"] in s.ragas_configs]
+    missing = [c for c in s.ragas_configs if not any(r["config"] == c for r in rows)]
+    if missing:
+        raise SystemExit(f"answers.jsonl has no answers for {', '.join(missing)}: run app.evaluate answers first")
+    n_full = len(rows)  # the samples of a full run, for the time estimate of a trial
+    if ids:
+        unknown = set(ids) - {r["id"] for r in rows}
+        if unknown:
+            raise SystemExit(f"not answerable questions of the test set: {', '.join(sorted(unknown))}")
+        rows = [r for r in rows if r["id"] in ids]
+    rows.sort(key=lambda r: s.ragas_configs.index(r["config"]))  # config by config (stable: test-set order)
+
+    judge = OllamaJudge(s)
+    metrics = make_metrics(judge, BgeEmbeddings(s), s)
+    load_model(s.ollama_url, s.llm_model, s.judge_num_ctx, s.llm_keep_alive, s.judge_timeout_s)
+    out = s.eval_results_dir
+    stem = "ragas_trial" if ids else "ragas"
+    results = []
+    start = time.perf_counter()
+    with open(out / f"{stem}.jsonl", "w", encoding="utf-8") as f:
+        for row in rows:
+            inputs = ragas_inputs(row, references[row["id"]])
+            first_call = len(judge.calls)
+            scores = {name: score_one(judge, name, metric, row, inputs) for name, metric in metrics.items()}
+            result = {
+                "id": row["id"], "config": row["config"], "language": row["language"],
+                "cross_lingual": row["cross_lingual"], "origin": row["origin"], "answered": row["answered"],
+                "scores": scores, "seconds": round(sum(v["seconds"] for v in scores.values()), 2),
+                "judge_calls": judge.calls[first_call:],
+            }
+            results.append(result)
+            f.write(json.dumps(result, ensure_ascii=False) + "\n")
+            f.flush()
+            values = " ".join(f"{name}={'-' if v['value'] is None else v['value']}" for name, v in scores.items())
+            print(f"[{len(results)}/{len(rows)}] {row['config']} {row['id']}: {values} ({result['seconds']:.0f} s)",
+                  flush=True)
+
+    summary = ragas_summary(results, s, time.perf_counter() - start, n_full, trial=bool(ids))
+    (out / f"{stem}_summary.md").write_text(summary, encoding="utf-8")
+    print(f"\n{summary}\nWritten: {out / f'{stem}.jsonl'}, {out / f'{stem}_summary.md'}")
+    return 0
+
+
+def ragas_summary(results: list[dict], s: Settings, elapsed: float, n_full: int, trial: bool) -> str:
+    """The Markdown summary: means per config, then what the judge cost (time, calls, prompt sizes)."""
+    names = [c for c in s.ragas_configs if any(r["config"] == c for r in results)]
+    lines = [
+        "# RAGAS results" + (" (trial)" if trial else ""), "",
+        f"Generated by `uv run python -m app.evaluate ragas` on {date.today().isoformat()}: {len(results)} "
+        f"answers to answerable questions, judged by {s.llm_model} (local, temperature 0, num_ctx "
+        f"{s.judge_num_ctx}). Each cell: mean (number of scores). Refusals get no faithfulness and no answer "
+        "relevancy; failed = the judge's reply could not be used; NaN = the metric found nothing to score "
+        "(e.g. no statement in the answer).", "",
+        "| config | " + " | ".join(METRIC_INPUTS) + " | refusals | failed or NaN |",
+        "|---|" + "---|" * (len(METRIC_INPUTS) + 2),
+    ]
+    for name in names:
+        chosen = [r for r in results if r["config"] == name]
+        cells = []
+        for metric in METRIC_INPUTS:
+            values = [r["scores"][metric]["value"] for r in chosen if r["scores"][metric]["value"] is not None]
+            cells.append(f"{mean(values):.3f} ({len(values)})" if values else "-")
+        failed = sum(v["status"].startswith("failed") or v["status"] == "nan"
+                     for r in chosen for v in r["scores"].values())
+        lines.append(f"| {name} | " + " | ".join(cells) + f" | {sum(not r['answered'] for r in chosen)} | {failed} |")
+
+    calls = [c for r in results for c in r["judge_calls"]]
+    lines += ["", "## What the judge cost", "",
+              "Per metric, over all answers: seconds per answer (median, max), judge calls per answer, prompt "
+              f"tokens (median, max; the limit is num_ctx {s.judge_num_ctx}), prompt reading speed (tokens/s: "
+              "median, min; under 1,000 = GPU paging), replies cut at judge_num_predict.", "",
+              "| metric | seconds per answer | calls per answer | prompt tokens | reading speed | cut replies |",
+              "|---|---|---|---|---|---|"]
+    for metric in METRIC_INPUTS:
+        done = [r["scores"][metric] for r in results if r["scores"][metric]["status"] != "refusal"]
+        own = [c for c in calls if c["metric"] == metric]
+        if not done or not own:
+            continue
+        seconds = [d["seconds"] for d in done]
+        tokens = [c["prompt_tokens"] for c in own]
+        speeds = [c["prompt_tokens"] / c["prompt_seconds"] for c in own if c["prompt_seconds"] > 0]
+        lines.append(f"| {metric} | {statistics.median(seconds):.1f}, {max(seconds):.1f} | "
+                     f"{mean([d['calls'] for d in done]):.1f} | {statistics.median(tokens):.0f}, {max(tokens)} | "
+                     f"{statistics.median(speeds):.0f}, {min(speeds):.0f} | "
+                     f"{sum(c['done_reason'] == 'length' for c in own)} |")
+
+    lines += ["", "## Time", "", "| config | answers | seconds per answer: median, mean | total (min) |",
+              "|---|---|---|---|"]
+    estimate = 0.0
+    for name in names:
+        seconds = [r["seconds"] for r in results if r["config"] == name]
+        estimate += mean(seconds) * n_full / len(s.ragas_configs)  # each config has the same answerable questions
+        lines.append(f"| {name} | {len(seconds)} | {statistics.median(seconds):.1f}, {mean(seconds):.1f} | "
+                     f"{sum(seconds) / 60:.1f} |")
+    lines += ["", f"Wall time of this run: {elapsed / 60:.1f} min (model loading included). Largest judge prompt: "
+              f"{max((c['prompt_tokens'] for c in calls), default=0)} tokens of {s.judge_num_ctx}. Judge calls: "
+              f"{len(calls)}."]
+    if trial:
+        lines.append(f"Estimate for the full run ({n_full} answers, from this trial's mean per config): "
+                     f"{estimate / 3600:.1f} h.")
+    problems = [(r, metric, v) for r in results for metric, v in r["scores"].items()
+                if v["status"] not in ("ok", "refusal")]
+    lines += ["", "## Failed or NaN scores", ""]
+    lines += [f"- {r['config']} {r['id']} {metric}: {v['status']}" for r, metric, v in problems] or ["- none"]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # questions contain accents; Windows consoles default to cp1252
     parser = argparse.ArgumentParser(description="Phase 5 evaluation on eval/testset.jsonl.")
@@ -684,13 +856,17 @@ def main() -> int:
     answers.add_argument("--resume", action="store_true", help="keep the rows already written, answer the rest")
     answers.add_argument("--name", help="results file name (default: answers; answers_trial with --ids), "
                                         "e.g. answers_promptrule for an experiment")
+    ragas = commands.add_parser("ragas", help="RAGAS on the stored answers, judged by the local LLM")
+    ragas.add_argument("--ids", help="comma-separated question ids (the trial): writes ragas_trial.*")
     args = parser.parse_args()
     s = get_settings()
+    ids = [i.strip() for i in args.ids.split(",")] if getattr(args, "ids", None) else []
     if args.command == "retrieval":
         return run_retrieval(s)
     if args.command == "answers":
-        ids = [i.strip() for i in args.ids.split(",")] if args.ids else []
         return run_answers(s, ids, args.resume, args.name)
+    if args.command == "ragas":
+        return run_ragas(s, ids)
     return run_access(s, args.collection or s.qdrant_collection)
 
 
