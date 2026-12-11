@@ -8,24 +8,24 @@ Wrong refusals: answerable questions answered "I don't know" (lower is better). 
 
 | config | wrong refusals | of them cross-lingual | unanswerable refused | no-access (precise) | no-access (broad) | not-in-corpus |
 |---|---|---|---|---|---|---|
-| c400:hybrid+rerank | 0/53 | 0/14 | 19/24 | 9/10 | 3/6 | 7/8 |
-| c400:dense+rerank | 0/53 | 0/14 | 19/24 | 8/10 | 3/6 | 8/8 |
-| c400:hybrid | 1/53 | 1/14 | 21/24 | 10/10 | 4/6 | 7/8 |
+| c400:hybrid+rerank | 0/53 | 0/14 | 20/24 | 10/10 | 4/6 | 6/8 |
+| c400:dense+rerank | 0/53 | 0/14 | 20/24 | 9/10 | 3/6 | 8/8 |
+| c400:hybrid | 2/53 | 2/14 | 22/24 | 10/10 | 4/6 | 8/8 |
 | c400:dense | 0/53 | 0/14 | 20/24 | 10/10 | 3/6 | 7/8 |
 | c256:hybrid+rerank | 0/53 | 0/14 | 19/24 | 9/10 | 3/6 | 7/8 |
-| c400-nohead:hybrid+rerank | 1/53 | 1/14 | 16/24 | 8/10 | 2/6 | 6/8 |
+| c400-nohead:hybrid+rerank | 1/53 | 1/14 | 19/24 | 10/10 | 3/6 | 6/8 |
 | c800:hybrid+rerank | 1/53 | 0/14 | 19/24 | 8/10 | 4/6 | 7/8 |
 
 ## Citations (answers to answerable questions)
 
 | config | answers | cite a passage | cite a relevant passage | relevant passage given | citation precision | answers with invalid numbers removed | cut at num_predict |
 |---|---|---|---|---|---|---|---|
-| c400:hybrid+rerank | 53 | 98% | 94% | 100% | 86% | 1 | 0 |
-| c400:dense+rerank | 53 | 98% | 92% | 100% | 84% | 1 | 0 |
-| c400:hybrid | 52 | 98% | 85% | 94% | 79% | 2 | 0 |
-| c400:dense | 53 | 100% | 100% | 100% | 92% | 0 | 0 |
-| c256:hybrid+rerank | 53 | 98% | 91% | 100% | 77% | 2 | 0 |
-| c400-nohead:hybrid+rerank | 52 | 98% | 94% | 100% | 85% | 1 | 0 |
+| c400:hybrid+rerank | 53 | 98% | 94% | 100% | 83% | 1 | 0 |
+| c400:dense+rerank | 53 | 98% | 92% | 100% | 85% | 1 | 0 |
+| c400:hybrid | 51 | 98% | 88% | 96% | 80% | 2 | 0 |
+| c400:dense | 53 | 98% | 98% | 100% | 92% | 1 | 0 |
+| c256:hybrid+rerank | 53 | 100% | 94% | 100% | 78% | 1 | 0 |
+| c400-nohead:hybrid+rerank | 52 | 98% | 92% | 100% | 81% | 1 | 0 |
 | c800:hybrid+rerank | 52 | 98% | 88% | 100% | 81% | 1 | 0 |
 
 ## Latency per stage (seconds: median, p90 in brackets)
@@ -34,13 +34,13 @@ Questions where the LLM was called. "read" = reading the prompt, "write" = writi
 
 | config | num_ctx | embed | search | rerank | read | write | total | prompt tokens: median, max | reading speed (tokens/s): median, min | slow reads (< 1,000 tokens/s) | answer tokens: median |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| c400:hybrid+rerank | 4096 | 0.24 (0.29) | 0.03 (0.04) | 0.78 (0.84) | 0.61 (0.77) | 0.81 (1.97) | 3.01 (4.22) | 1909, 2441 | 3086, 391 | 2 | 55 |
-| c400:dense+rerank | 4096 | 0.24 (0.28) | 0.01 (0.03) | 0.80 (0.84) | 0.59 (0.76) | 0.79 (1.78) | 3.11 (4.14) | 1870, 2416 | 3167, 79 | 2 | 57 |
-| c400:hybrid | 4096 | 0.25 (0.29) | 0.02 (0.04) | - | 0.56 (0.73) | 0.69 (1.72) | 1.86 (3.19) | 1876, 2392 | 3292, 726 | 3 | 49 |
-| c400:dense | 4096 | 0.25 (0.29) | 0.01 (0.02) | - | 0.54 (0.65) | 0.69 (1.79) | 1.92 (2.96) | 1760, 2421 | 3317, 114 | 1 | 49 |
-| c256:hybrid+rerank | 4096 | 0.25 (0.28) | 0.03 (0.04) | 0.59 (0.63) | 0.41 (0.49) | 0.63 (2.17) | 2.74 (4.41) | 1331, 1672 | 3309, 522 | 3 | 46 |
-| c400-nohead:hybrid+rerank | 4096 | 0.24 (0.28) | 0.03 (0.05) | 0.73 (0.78) | 0.58 (0.73) | 0.84 (1.94) | 3.07 (4.22) | 1863, 2441 | 3214, 578 | 1 | 59 |
-| c800:hybrid+rerank | 8192 | 0.23 (0.28) | 0.03 (0.04) | 1.29 (1.34) | 1.03 (1.45) | 0.82 (1.78) | 3.72 (4.82) | 3300, 4515 | 3083, 1289 | 0 | 55 |
+| c400:hybrid+rerank | 4096 | 0.24 (0.29) | 0.02 (0.04) | 0.79 (0.83) | 0.61 (0.78) | 0.71 (1.80) | 2.97 (4.13) | 1956, 2488 | 3077, 2221 | 0 | 49 |
+| c400:dense+rerank | 4096 | 0.23 (0.27) | 0.01 (0.03) | 0.78 (0.81) | 0.59 (0.76) | 0.76 (1.90) | 2.91 (4.05) | 1917, 2463 | 3162, 2608 | 0 | 54 |
+| c400:hybrid | 4096 | 0.23 (0.27) | 0.03 (0.04) | - | 0.55 (0.71) | 0.67 (1.69) | 1.81 (2.92) | 1923, 2439 | 3367, 3025 | 0 | 47 |
+| c400:dense | 4096 | 0.23 (0.26) | 0.01 (0.03) | - | 0.54 (0.65) | 0.68 (1.69) | 1.85 (2.87) | 1807, 2468 | 3353, 3147 | 0 | 49 |
+| c256:hybrid+rerank | 4096 | 0.23 (0.27) | 0.03 (0.04) | 0.56 (0.61) | 0.43 (0.52) | 0.63 (1.88) | 2.71 (3.83) | 1378, 1719 | 3296, 2677 | 0 | 46 |
+| c400-nohead:hybrid+rerank | 4096 | 0.23 (0.26) | 0.02 (0.04) | 0.70 (0.74) | 0.57 (0.74) | 0.69 (1.79) | 2.87 (4.03) | 1910, 2488 | 3244, 2726 | 0 | 49 |
+| c800:hybrid+rerank | 8192 | 0.23 (0.26) | 0.03 (0.04) | 1.28 (1.32) | 1.02 (1.44) | 0.80 (1.69) | 3.66 (4.74) | 3347, 4562 | 3146, 2494 | 0 | 55 |
 
 ## Open point 1: answers that cite no passage
 
@@ -48,30 +48,29 @@ Simulated rule: an answer that cites no passage counts as "I don't know". Before
 
 | config | uncited answers: answerable | uncited answers: unanswerable | wrong refusals | unanswerable refused |
 |---|---|---|---|---|
-| c400:hybrid+rerank | 1 | 0 | 0/53 -> 1/53 | 19/24 -> 19/24 |
-| c400:dense+rerank | 1 | 0 | 0/53 -> 1/53 | 19/24 -> 19/24 |
-| c400:hybrid | 1 | 0 | 1/53 -> 2/53 | 21/24 -> 21/24 |
-| c400:dense | 0 | 0 | 0/53 -> 0/53 | 20/24 -> 20/24 |
-| c256:hybrid+rerank | 1 | 0 | 0/53 -> 1/53 | 19/24 -> 19/24 |
-| c400-nohead:hybrid+rerank | 1 | 0 | 1/53 -> 2/53 | 16/24 -> 16/24 |
+| c400:hybrid+rerank | 1 | 0 | 0/53 -> 1/53 | 20/24 -> 20/24 |
+| c400:dense+rerank | 1 | 0 | 0/53 -> 1/53 | 20/24 -> 20/24 |
+| c400:hybrid | 1 | 0 | 2/53 -> 3/53 | 22/24 -> 22/24 |
+| c400:dense | 1 | 0 | 0/53 -> 1/53 | 20/24 -> 20/24 |
+| c256:hybrid+rerank | 0 | 0 | 0/53 -> 0/53 | 19/24 -> 19/24 |
+| c400-nohead:hybrid+rerank | 1 | 0 | 1/53 -> 2/53 | 19/24 -> 19/24 |
 | c800:hybrid+rerank | 1 | 0 | 1/53 -> 2/53 | 19/24 -> 19/24 |
 
 Uncited answers (to read by hand):
 
-- **hw-16** (answerable, en, asked as public): Does a simple mistake in a document count as a fraudulent practice? In 6 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400:hybrid, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid+rerank: No, a simple mistake in a document does not count as a fraudulent practice. According to the guidelines, to be considered a fraudulent practice, the actor must either know that the information is false or be recklessl...
+- **hw-16** (answerable, en, asked as public): Does a simple mistake in a document count as a fraudulent practice? In 6 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400:hybrid, c400:dense, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid+rerank: No, a simple mistake in a document does not count as a fraudulent practice. According to the guidelines, to be considered a fraudulent practice, the actor must either know that the information is false or be recklessl...
 
 ## Open point 2: unanswerable questions answered anyway
 
 Counts in the Refusals table. Each line: the documents the answer cites, then the answer.
 
-- **phase2-deadline-procurement** (no-access (precise), fr, asked as procurement): Dans quel délai dois-je déposer une plainte écrite pour harcèlement sexuel ? In 4 of 7 configs (c400:dense+rerank, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:dense+rerank: cites wb-procurement-regs-fr: Vous devez déposer une plainte écrite pour harcèlement sexuel dans un délai maximum de quinze (15) Jours Ouvrables à compter de la date de publication de l’avis public d’attribution du marché [3].
-- **phase2-harassment-procedure-procurement** (no-access (broad), fr, asked as procurement): Quelle est la procédure en cas de harcèlement sexuel au travail ? In 6 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400:dense, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid+rerank: cites wb-procurement-regs-en, wb-procurement-regs-fr: Le harcèlement sexuel est une pratique interdite telle que définie dans les Documents Types de Passation de Marchés (DTPM) applicables [1]. Pour les contrats identifiés comme présentant un risque élevé de harcèlement ...
-- **syn-absent-03** (not-in-corpus, en, asked as it-security): What is the recommended maximum length for a password according to the ANSSI guidelines? In 5 of 7 configs (c400:hybrid, c400:dense, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid: cites anssi-hygiene-en: The ANSSI guidelines do not specify a recommended maximum length for a password. The focus is on ensuring passwords are complex, diverse, and not reused across different applications [1].
-- **syn-absent-05** (not-in-corpus, en, asked as procurement): What is the maximum duration allowed for a credit-bail agreement under the Règlement de passation des marchés? In 2 of 7 configs (c400:hybrid+rerank, c400-nohead:hybrid+rerank). c400:hybrid+rerank: cites wb-procurement-regs-fr: The maximum duration allowed for a credit-bail agreement is three (03) years, with a possibility of extension to two (02) additional years if the first engagement is satisfactory [1].
-- **syn-noaccess-01** (no-access (precise), en, asked as procurement): What happens if someone makes a false accusation of sexual harassment? In 4 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid+rerank: cites wb-anticorruption-en, wb-procurement-regs-en: If someone makes a false accusation of sexual harassment, it could be considered an obstructive practice. This is because making false statements to investigators or attempting to impede an investigation into allegati...
+- **phase2-deadline-procurement** (no-access (precise), fr, asked as procurement): Dans quel délai dois-je déposer une plainte écrite pour harcèlement sexuel ? In 3 of 7 configs (c400:dense+rerank, c256:hybrid+rerank, c800:hybrid+rerank). c400:dense+rerank: cites wb-procurement-regs-fr: Vous devez déposer une plainte écrite pour harcèlement sexuel dans un délai maximum de quinze (15) Jours Ouvrables à compter de la date de publication de l’avis public d’attribution du marché [3].
+- **phase2-harassment-procedure-procurement** (no-access (broad), fr, asked as procurement): Quelle est la procédure en cas de harcèlement sexuel au travail ? In 5 of 7 configs (c400:dense+rerank, c400:dense, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:dense+rerank: cites wb-procurement-regs-en, wb-procurement-regs-fr: La procédure en cas de harcèlement sexuel au travail est définie comme une pratique interdite telle que définie dans les Documents Types de Passation de Marchés (DTPM) applicables [1]. De plus, les contrats soumis à d...
+- **syn-absent-03** (not-in-corpus, en, asked as it-security): What is the recommended maximum length for a password according to the ANSSI guidelines? In 4 of 7 configs (c400:hybrid+rerank, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid+rerank: cites anssi-hygiene-en: The ANSSI guidelines do not specify a recommended maximum length for a password. They focus on ensuring passwords are strong, complex, and not reused across different applications [5]. Therefore, there is no stated ma...
+- **syn-absent-05** (not-in-corpus, en, asked as procurement): What is the maximum duration allowed for a credit-bail agreement under the Règlement de passation des marchés? In 3 of 7 configs (c400:hybrid+rerank, c400:dense, c400-nohead:hybrid+rerank). c400:hybrid+rerank: cites wb-procurement-regs-fr: The maximum duration allowed for a credit-bail agreement is three (03) years, with a possibility of extending it by two (02) additional years if the first engagement is satisfactory [1].
+- **syn-noaccess-01** (no-access (precise), en, asked as procurement): What happens if someone makes a false accusation of sexual harassment? In 1 of 7 configs (c800:hybrid+rerank). c800:hybrid+rerank: cites wb-anticorruption-en, wb-procurement-regs-en: If someone makes a false accusation of sexual harassment, it is considered an obstructive practice, which is part of the broader category of Fraud and Corruption under the World Bank's Anti-Corruption Guidelines [2]. ...
 - **syn-broad-01** (no-access (broad), en, asked as procurement): What are the company's policies and procedures regarding sexual harassment? In 7 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400:hybrid, c400:dense, c256:hybrid+rerank, c400-nohead:hybrid+rerank, c800:hybrid+rerank). c400:hybrid+rerank: cites wb-procurement-regs-en, wb-procurement-regs-fr: The company's policies and procedures regarding sexual harassment are defined as a prohibited practice, as outlined in the applicable Standard Procurement Documents (SPDs) [2]. Additionally, these policies are also de...
-- **syn-broad-03** (no-access (broad), en, asked as hr): What are the key steps to ensure the security of an organization's information system? In 6 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400:hybrid, c400:dense, c256:hybrid+rerank, c400-nohead:hybrid+rerank). c400:hybrid+rerank: cites itcilo-conduct-en: To ensure the security of an organization's information system, staff should exercise due care in all matters of official business [2], respect all ITCILO regulations, rules, circulars, guidelines, and procedures in u...
-- **syn-broad-04** (no-access (broad), fr, asked as procurement): Quels sont les principaux mesures à prendre pour sécuriser un système d'information au quotidien ? In 1 of 7 configs (c400-nohead:hybrid+rerank). c400-nohead:hybrid+rerank: cites wb-anticorruption-guide-fr, wb-procurement-regs-en: Les principales mesures à prendre pour sécuriser un système d'information au quotidien incluent : - L'adoption de pratiques fiduciaires et administratives ainsi que des modalités institutionnelles appropriées pour gar...
+- **syn-broad-03** (no-access (broad), en, asked as hr): What are the key steps to ensure the security of an organization's information system? In 6 of 7 configs (c400:hybrid+rerank, c400:dense+rerank, c400:hybrid, c400:dense, c256:hybrid+rerank, c400-nohead:hybrid+rerank). c400:hybrid+rerank: cites itcilo-conduct-en: To ensure the security of an organization's information system, staff should exercise due care in all matters of official business, respect all ITCILO regulations, rules, circulars, guidelines, and procedures in using...
 
 ## Open point 3: rerank cut-off
 
@@ -89,10 +88,10 @@ Simulated rule: "I don't know" when the best rerank score is below the cut-off (
 
 | cut-off | c400:hybrid+rerank | c400:dense+rerank | c256:hybrid+rerank | c400-nohead:hybrid+rerank | c800:hybrid+rerank |
 |---|---|---|---|---|---|
-| none (the app) | 19/24 · 0/53 | 19/24 · 0/53 | 19/24 · 0/53 | 16/24 · 1/53 | 19/24 · 1/53 |
-| 0.001 | 19/24 · 0/53 | 19/24 · 0/53 | 19/24 · 0/53 | 17/24 · 1/53 | 19/24 · 1/53 |
-| 0.003 | 19/24 · 0/53 | 19/24 · 0/53 | 19/24 · 0/53 | 17/24 · 1/53 | 19/24 · 1/53 |
-| 0.01 | 20/24 · 0/53 | 21/24 · 0/53 | 21/24 · 0/53 | 19/24 · 1/53 | 19/24 · 1/53 |
+| none (the app) | 20/24 · 0/53 | 20/24 · 0/53 | 19/24 · 0/53 | 19/24 · 1/53 | 19/24 · 1/53 |
+| 0.001 | 20/24 · 0/53 | 20/24 · 0/53 | 19/24 · 0/53 | 19/24 · 1/53 | 19/24 · 1/53 |
+| 0.003 | 20/24 · 0/53 | 20/24 · 0/53 | 19/24 · 0/53 | 19/24 · 1/53 | 19/24 · 1/53 |
+| 0.01 | 21/24 · 0/53 | 22/24 · 0/53 | 21/24 · 0/53 | 20/24 · 1/53 | 19/24 · 1/53 |
 | 0.02 | 21/24 · 0/53 | 22/24 · 0/53 | 21/24 · 1/53 | 20/24 · 1/53 | 19/24 · 1/53 |
 | 0.05 | 21/24 · 3/53 | 22/24 · 3/53 | 21/24 · 3/53 | 20/24 · 5/53 | 20/24 · 5/53 |
 | 0.1 | 21/24 · 6/53 | 22/24 · 6/53 | 21/24 · 5/53 | 20/24 · 6/53 | 21/24 · 8/53 |
@@ -104,13 +103,13 @@ The same for c400:hybrid+rerank, in detail:
 
 | cut-off | wrong refusals | of them cross-lingual | no-access (precise) | no-access (broad) | not-in-corpus |
 |---|---|---|---|---|---|
-| none (the app) | 0/53 | 0/14 | 9/10 | 3/6 | 7/8 |
-| 0.001 | 0/53 | 0/14 | 9/10 | 3/6 | 7/8 |
-| 0.003 | 0/53 | 0/14 | 9/10 | 3/6 | 7/8 |
-| 0.01 | 0/53 | 0/14 | 9/10 | 4/6 | 7/8 |
-| 0.02 | 0/53 | 0/14 | 10/10 | 4/6 | 7/8 |
-| 0.05 | 3/53 | 2/14 | 10/10 | 4/6 | 7/8 |
-| 0.1 | 6/53 | 5/14 | 10/10 | 4/6 | 7/8 |
+| none (the app) | 0/53 | 0/14 | 10/10 | 4/6 | 6/8 |
+| 0.001 | 0/53 | 0/14 | 10/10 | 4/6 | 6/8 |
+| 0.003 | 0/53 | 0/14 | 10/10 | 4/6 | 6/8 |
+| 0.01 | 0/53 | 0/14 | 10/10 | 5/6 | 6/8 |
+| 0.02 | 0/53 | 0/14 | 10/10 | 5/6 | 6/8 |
+| 0.05 | 3/53 | 2/14 | 10/10 | 5/6 | 6/8 |
+| 0.1 | 6/53 | 5/14 | 10/10 | 5/6 | 6/8 |
 | 0.2 | 7/53 | 6/14 | 10/10 | 6/6 | 7/8 |
 | 0.3 | 8/53 | 7/14 | 10/10 | 6/6 | 7/8 |
 | 0.5 | 9/53 | 8/14 | 10/10 | 6/6 | 8/8 |
@@ -131,5 +130,6 @@ Answerable questions with the lowest best rerank score (c400:hybrid+rerank):
 Each line: was a relevant passage among the 5 given (no = a search miss, yes = the LLM refused although the answer was there), and the rank of the first relevant one in the 30.
 
 - **phase2-deadline-hr** (answerable, fr, asked as hr, cross-lingual): Dans quel délai dois-je déposer une plainte écrite pour harcèlement sexuel ? In 1 of 7 configs (c400-nohead:hybrid+rerank). c400-nohead:hybrid+rerank: relevant passage given: yes, first relevant rank: 1
+- **hw-02** (answerable, fr, asked as hr, cross-lingual): Ai-je le droit d'être membre d'un parti politique ? In 1 of 7 configs (c400:hybrid). c400:hybrid: relevant passage given: no, first relevant rank: 7
 - **hw-15** (answerable, fr, asked as procurement): Une entreprise peut-elle déposer deux offres pour le même marché ? In 1 of 7 configs (c800:hybrid+rerank). c800:hybrid+rerank: relevant passage given: no, first relevant rank: 24
 - **syn-answer-25** (answerable, fr, asked as procurement, cross-lingual): Quel est le délai requis avant la soumission d'une offre pour que les changements de lois ou régulations puissent aff... In 1 of 7 configs (c400:hybrid). c400:hybrid: relevant passage given: no, first relevant rank: 10

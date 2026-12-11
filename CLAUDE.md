@@ -592,6 +592,19 @@ silently swap the CUDA build for the CPU one.
   49 tokens; citation precision 86% -> 83%; median time 3.0 s. KEPT. The
   rule adds 47 tokens to every answer prompt (system prompt + template
   187 -> 234 tokens; largest c400 prompt 2,488).
+- Answers re-run with rule 4, all 7 configs (2026-12-11; answers.jsonl now
+  = current prompt; the before-rule-4 run is in git at 75de066 and in
+  docs/evaluation.md as the reference table). The app's 77 answers are
+  identical to the experiment's (reproducible at temperature 0); 0 slow
+  prompt reads in 539 (first run: 12); 26 min of pipeline time, no RAM
+  stop (model unloaded and Docker restarted before). Unanswerable refused
+  133 -> 139 of 168 over the 7 configs (app 20/24, dense+rerank 20/24,
+  hybrid 22/24, dense 20/24, c256 19/24, c400-nohead 19/24 (was 16), c800
+  19/24); wrong refusals 3 -> 4 of 371: the new one, hw-02 in c400 hybrid,
+  is a search miss (rank 7) that the same config answered WRONGLY before
+  rule 4 ("Non" vs reference "Oui"): a refusal instead of a wrong answer.
+  App: 0/53, 94% cite a relevant passage, precision 83%, median 3.0 s
+  (p90 4.1). Dense + rerank still ties the app; dense alone 98% / 92%.
 
 ## Reminders
 - HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) in
@@ -602,16 +615,9 @@ silently swap the CUDA build for the CPU one.
   Test set: eval/testset.jsonl, 77 single-turn questions (53 answerable,
   14 cross-lingual; 24 unanswerable: 16 no-access, 8 not-in-corpus),
   rebuilt with `app.testset build` after any edit of the YAML files.
-  BEFORE 5.4 (ask the student which): eval/results/answers.jsonl was made
-  with the prompt before rule 4. RAGAS must grade the app's final
-  behaviour, so re-run the answers with rule 4: all 7 configs (`uv run
-  python -m app.evaluate answers`, ~30 min, overwrites answers.jsonl; the
-  before version stays in git at 75de066 and in docs/evaluation.md), or
-  only the 3 RAGAS configs (c400 hybrid+rerank is already in
-  answers_promptrule.jsonl). Unload the LLM first (RAM), run in the
-  foreground in parts with --resume. Do not start 5.4 before the student
-  says so.
-  NEXT after that: 5.4 RAGAS, plan approved 2026-12-11 as written:
+  answers.jsonl was re-run with rule 4 for all 7 configs (decisions log
+  "Answers re-run with rule 4"), so RAGAS reads the app's final behaviour.
+  NEXT: 5.4 RAGAS, plan approved 2026-12-11 as written:
   `uv add --group eval ragas==0.4.4 matplotlib` + `eval` in default-groups;
   read the installed ragas API first; `evaluate ragas` imports ragas only
   inside the command, RAGAS_DO_NOT_TRACK=true before the import; judge

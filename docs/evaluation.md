@@ -183,15 +183,31 @@ temperature 0, 5 passages, the app's prompt). c800 needs a context of
 8,192 tokens (its prompts reach 4,515 tokens): it runs last, in two steps,
 with the reranker removed from the GPU before the LLM reloads at 8k.
 
-These 7 configurations were run with the prompt as it was before this
-step. The prompt rule kept after open point 2 (below) was measured on the
-app's configuration only; the other configurations are re-run with it
-before RAGAS.
+Two runs of the 7 configurations: the current prompt (with rule 4, added
+after open point 2 below; re-run on 2026-12-11, eval/results/answers.*),
+and the first run, before rule 4, kept as the reference (in git at commit
+75de066; the open-point analyses below were made on it). In the current
+run the app's 77 answers are identical to those of the rule-4 experiment
+(temperature 0: the runs are reproducible).
 
 A **refusal** is the fixed "I don't know" sentence. **Wrong refusal** = an
 answerable question refused. The 16 no-access questions are split into 10
 precise ones (one rule, deadline or list) and 6 broad ones ("What are the
 company's policies on sexual harassment?"), the open point of Phase 2.
+
+**Current prompt (with rule 4):**
+
+| Config | Wrong refusals | Unanswerable refused | precise no-access | broad no-access | not in corpus | Cite a relevant passage | Citation precision | Median time (s) |
+|---|---|---|---|---|---|---|---|---|
+| c400 hybrid + rerank (app) | 0/53 | 20/24 | 10/10 | 4/6 | 6/8 | 94% | 83% | 3.0 |
+| c400 dense + rerank | 0/53 | 20/24 | 9/10 | 3/6 | 8/8 | 92% | 85% | 2.9 |
+| c400 hybrid | 2/53 | 22/24 | 10/10 | 4/6 | 8/8 | 88% | 80% | 1.8 |
+| c400 dense | 0/53 | 20/24 | 10/10 | 3/6 | 7/8 | 98% | 92% | 1.9 |
+| c256 hybrid + rerank | 0/53 | 19/24 | 9/10 | 3/6 | 7/8 | 94% | 78% | 2.7 |
+| c400-nohead hybrid + rerank | 1/53 | 19/24 | 10/10 | 3/6 | 6/8 | 92% | 81% | 2.9 |
+| c800 hybrid + rerank (8k) | 1/53 | 19/24 | 8/10 | 4/6 | 7/8 | 88% | 81% | 3.7 |
+
+**Before rule 4 (reference):**
 
 | Config | Wrong refusals | Unanswerable refused | precise no-access | broad no-access | not in corpus | Cite a relevant passage | Citation precision | Median time (s) |
 |---|---|---|---|---|---|---|---|---|
@@ -208,34 +224,44 @@ whose citations include a passage from an expected page or section.
 "Citation precision": share of all cited passages that are relevant. Both
 are lower bounds (labels list the pages the writer found).
 
-Latency of the app's configuration (median, p90 in brackets, seconds):
-embed 0.24 (0.29), search 0.03 (0.04), rerank 0.78 (0.84), prompt reading
-0.61 (0.77, about 1,900 tokens at 3,100 tokens/s), answer writing 0.81
-(1.97, median 55 tokens), total **3.0 (4.2)**. Two of its 77 prompts were
-read slowly (391 and 787 tokens/s: brief GPU paging); 12 of 539 in the
-whole run, two of them badly (21.6 s and 10.0 s). The configurations after
-the first one sometimes read faster than the app would, because Ollama
-reuses its prompt cache when the same passages come back.
+Latency of the app's configuration, current prompt (median, p90 in
+brackets, seconds): embed 0.24 (0.29), search 0.02 (0.04), rerank 0.79
+(0.83), prompt reading 0.61 (0.78, about 1,950 tokens at 3,100 tokens/s),
+answer writing 0.71 (1.80, median 49 tokens), total **3.0 (4.1)**. No
+prompt of the current run was read slowly (0 of 539); the first run had
+12 of 539 under 1,000 tokens/s (brief GPU paging), two of them badly
+(21.6 s and 10.0 s). The configurations after the first one sometimes read
+faster than the app would, because Ollama reuses its prompt cache when the
+same passages come back. Pipeline time for the 539 answers: 26 minutes.
 
-What the numbers say:
+What the numbers say (current prompt):
 
-- **No wrong refusal in the app's configuration.** The three wrong
-  refusals of the whole run: two search misses (c800 hw-15: the passage is
-  at rank 24; c400 hybrid syn-answer-25: rank 10) and one LLM refusal
-  with the right passage first (c400-nohead, phase2-deadline-hr; rerank
-  score 0.015).
+- **No wrong refusal in the app's configuration.** The four wrong
+  refusals of the whole run: three search misses (c800 hw-15: the passage
+  is at rank 24; c400 hybrid syn-answer-25 and hw-02: ranks 10 and 7) and
+  one LLM refusal with the right passage first (c400-nohead,
+  phase2-deadline-hr; rerank score 0.015). hw-02 is new with rule 4, and
+  an improvement in substance: with the same 5 passages, c400 hybrid
+  answered it wrongly before ("vous n'avez pas le droit d'être membre d'un
+  parti politique", from a passage that is not the rule; the reference is
+  "Oui", with conditions) and now says "I don't know".
+- **Rule 4 across the configurations:** unanswerable refused 133 -> 139
+  of 168 (the app 19 -> 20, dense + rerank 19 -> 20, hybrid 21 -> 22,
+  c400-nohead 16 -> 19; dense, c256 and c800 unchanged), wrong refusals
+  3 -> 4 of 371 (hw-02 above).
 - **The refusals fail on related subjects, not on missing documents.**
-  19 of 24 unanswerable questions are refused; the misses are mostly broad
-  no-access questions (3 of 6 answered anyway). Details in the open points.
-- **Dense + rerank still ties hybrid + rerank** (same refusals, 92% vs 94%
-  relevant citations): the answers show no difference either. **Dense
-  without the reranker** gives the best citation numbers here (100%
+  20 of 24 unanswerable questions are refused by the app; the misses are
+  mostly broad no-access questions (2 of 6 answered anyway). Details in the
+  open points.
+- **Dense + rerank still ties hybrid + rerank** (20/24 and 0/53 both, 92%
+  vs 94% relevant citations): the answers show no difference either.
+  **Dense without the reranker** gives the best citation numbers here (98%
   relevant, 92% precision) and is 1.1 s faster; with Recall@5 = 1.000 for
   dense on this test set, the reranker's better ordering does not change
-  what the LLM can read. RAGAS (next step) compares the two on the answers'
-  faithfulness.
-- **Header:** without it, 16/24 refusals instead of 19/24 and one wrong
-  refusal; consistent with the small retrieval gain.
+  what the LLM can read. RAGAS (next step) compares the two on the
+  answers' faithfulness.
+- **Header:** without it, 19/24 refusals instead of 20/24 and one wrong
+  refusal (before rule 4: 16/24); consistent with the small retrieval gain.
 - **Citations:** 98% of the app's answers cite a passage. Invalid
   numbers (a passage that does not exist) were removed 8 times in 539
   answers: hw-16 in 6 configurations (below), syn-answer-28 (c400 hybrid)
