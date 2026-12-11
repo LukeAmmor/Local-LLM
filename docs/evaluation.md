@@ -1,7 +1,7 @@
 # Evaluation (Phase 5)
 
-Status: in progress. Retrieval, access test and answers are done; RAGAS
-and the final report come next.
+Status: in progress. Retrieval, access test, answers and RAGAS are done;
+the final report comes next.
 
 ## Test set
 
@@ -149,7 +149,7 @@ What the numbers say:
   index's own ideal list, but the number of relevant chunks still differs,
   so it compares chunk sizes less directly than Recall and MRR.
 - **Decisions**: keep the app's configuration (400 tokens, header, hybrid +
-  rerank). RAGAS will run on c400 hybrid + rerank (the app), c400 dense
+  rerank). RAGAS ran on c400 hybrid + rerank (the app), c400 dense
   (baseline) and c800 hybrid + rerank: c256 and c800 differ by one
   question (noise), and the longer 800-token passages are the more
   informative contrast for faithfulness.
@@ -258,8 +258,8 @@ What the numbers say (current prompt):
   **Dense without the reranker** gives the best citation numbers here (98%
   relevant, 92% precision) and is 1.1 s faster; with Recall@5 = 1.000 for
   dense on this test set, the reranker's better ordering does not change
-  what the LLM can read. RAGAS (next step) compares the two on the
-  answers' faithfulness.
+  what the LLM can read. RAGAS (below) finds no measurable difference
+  between them either.
 - **Header:** without it, 19/24 refusals instead of 20/24 and one wrong
   refusal (before rule 4: 16/24); consistent with the small retrieval gain.
 - **Citations:** 98% of the app's answers cite a passage. Invalid
@@ -396,11 +396,138 @@ VM held about 26 GB together), and finished with `--resume`, which keeps
 the rows already written. Temperature 0 makes the result the same as one
 uninterrupted run. Pipeline time for the 539 answers: 27 minutes.
 
+## RAGAS (3 configurations)
+
+`uv run python -m app.evaluate ragas` (results:
+eval/results/ragas_summary.md; one line per answer with every judge reply:
+eval/results/ragas.jsonl). RAGAS 0.4.4 grades the stored answers to the 53
+answerable questions (answers.jsonl, current prompt) for the three
+configurations chosen after the retrieval step: c400 hybrid + rerank (the
+app), c400 dense (baseline) and c800 hybrid + rerank. The judge is
+qwen3:8b, local (`app/judge.py`: one Ollama request per RAGAS call, the
+reply constrained to the metric's JSON schema, temperature 0, thinking
+off, a context of 8,192 tokens for all three configurations); answer
+relevancy compares bge-m3 vectors. The judge reads the answer without its
+[n] markers and the 5 passages exactly as the LLM read them (label and
+text).
+
+- **Faithfulness**: the judge splits the answer into statements, then
+  decides for each one whether the passages support it. Score = share of
+  supported statements.
+- **Answer relevancy**: the judge writes the question the answer seems to
+  reply to; score = cosine similarity between that question and the real
+  one (0 if the answer is evasive). A similarity, not a share of relevant
+  answers: a perfect answer rarely scores 1.
+- **Context precision** (with the reference answer): for each of the 5
+  passages, was it useful to reach the reference answer? Ranked: useful
+  passages placed early score higher.
+- **Context recall**: the reference answer split into statements; share
+  found in the passages.
+
+| Config | Faithfulness | Faithfulness, hand-checked scores corrected | Answer relevancy | Context precision | Context recall |
+|---|---|---|---|---|---|
+| c400 hybrid + rerank (app) | 0.939 | 0.967 | 0.886 | 0.959 | 0.981 |
+| c400 dense | 0.942 | 0.984 | 0.887 | 0.950 | 0.981 |
+| c800 hybrid + rerank (8k) | 0.947 | 0.995 | 0.872 | 0.945 | 0.984 |
+
+53 answers per configuration; c800 has 52 for faithfulness and answer
+relevancy (hw-15 is a wrong refusal: no answer to grade). No judge
+failure, no empty score, no reply cut. 1,428 judge calls, 52 minutes of
+judge time, about 19 s per answer (faithfulness 6.8 s for 2 calls,
+context precision 6.9 s for 5, context recall 3.3 s, answer relevancy
+1.4 s); largest judge prompt 5,740 of 8,192 tokens (context recall, c800).
+Run in six foreground parts of 9.5 minutes with `--resume`.
+
+### Hand check of the judge
+
+**Faithfulness: the 11 scores under 0.75** (the 10 lowest and one tie),
+each statement read against the passages:
+
+| Answer | RAGAS | Wrong verdicts | What the judge did |
+|---|---|---|---|
+| app, syn-answer-25 | 0.00 | 2 of 2 | the statement step dropped "for law changes", so "28 days" read as a bid deadline and was compared with the 30-day preparation period; then "after this period", the passage's own wording, was rejected |
+| c800, syn-answer-25 | 0.00 | 2 of 2 | the same |
+| dense, syn-answer-08 | 0.25 | 3 of 4 | "no outside activity without prior authorization" split into 3 statements without "without authorization", then rejected |
+| dense, hw-01 | 0.50 | 1 of 2 | the nominal-value exception rejected; the passage's "if more than of nominal value" is that exception |
+| dense, phase2-deadline-hr | 0.50 | 1 of 2 | "within six months" rejected as "a procedure, not an obligation"; the passage says "shall ... within 6 months" |
+| dense, syn-answer-25 | 0.50 | 1 of 2 | as for the app (the second statement accepted here) |
+| app, ilo-complaint-recipient | 0.50 | 1 of 2 | "address it to HRD" rejected, the same claim reworded accepted |
+| c800, syn-answer-13 | 0.50 | 2 of 4 | "restricted or deactivated" split into two obligations; one accepted, the other rejected |
+| c800, hw-10 | 0.67 | 1 of 3 | "do not plug it in" rejected; the passage's own example is a stick "collected in a public area" |
+| c800, hw-11 | 0.67 | 1 of 3 | "unless otherwise extended" turned into "if there is a different agreement" |
+| c800, hw-20 | 0.67 | 1 of 3 | "commits a fault" rejected because the passage says "un délit" (an offence) |
+
+All 11 scores are wrong: every one of these answers is supported by its
+passages (right score 1.0). 16 of the 29 verdicts are wrong, all of them
+false rejections: 9 come from the statement step changing what the
+answer says, 7 are wrong verdicts on a correct statement. The accepted
+statements of these answers are right.
+
+**Context metrics: the answer whose passages miss the relevant page.**
+Only one answer is in that case: c800 hw-15 (first relevant chunk at rank
+24; the LLM rightly said "I don't know"). None of its 5 passages contains
+the rule (searched for "plus d'une offre", "variante", "irrecevable"), yet
+context precision = 1.0 (3 of 5 verdicts wrong: "the context discusses the
+prohibition of submitting multiple offers") and context recall = 0.5 (1 of
+2 wrong: "le contexte mentionne que..."); both should be 0. The judge read
+the reference answer's fact into the passages. So c800, the only
+configuration with a retrieval miss, has the highest context recall.
+
+Beyond that sample, the two context recall scores of 0.0 where our labels
+say a relevant passage was given were also read, and **the judge is right
+both times**: the passages come from the expected page but are other
+chunks of it, without the reference's facts. For the app's
+ilo-complaint-deadlines-after-filing this is a real gap that our
+page-level metrics hid: its passages lack paragraphs 3-5 of the ILO
+procedure (HRD reviews the complaint within one month, then independent
+investigation), so the answer describes the investigation stage and leaves
+out HRD's one-month review. Dense and c800 had that chunk, and their
+answers start with HRD's one-month review. The app's "cite a relevant
+passage" (94%) counts this answer.
+
+**Judge error rate on the hand-checked sample:** faithfulness 16 of 29
+verdicts (11 of 11 scores); context metrics on the retrieval miss 4 of 7
+verdicts (2 of 2 scores); the two extra context recall scores 0 of 4
+verdicts. The faithfulness sample is the low tail, where errors gather:
+it is not the error rate of all verdicts.
+
+**Repeatability:** the 15 answers of the trial were judged twice (same
+inputs, temperature 0): 4 of 60 scores differ (faithfulness 0.75 -> 1.0
+twice and 1.0 -> 0.5 once, context precision 0.45 -> 0.53). The cause was
+not investigated (the generated answers, shorter, were identical between
+runs).
+
+### What RAGAS says
+
+- **The answers are grounded.** Every one of the 11 lowest faithfulness
+  scores is a judge error; with them corrected the means are 0.967,
+  0.984 and 0.995 (7, 4 and 1 scores under 1 were not read).
+- **RAGAS cannot rank these three configurations.** The gaps between them
+  (faithfulness 0.939-0.947, answer relevancy 0.872-0.887, context
+  precision 0.945-0.959, context recall 0.981-0.984) are one or two judge
+  verdicts on a mean of 53 answers, smaller than the corrections of the
+  hand-checked scores (+0.028 to +0.048). Nothing here argues for or
+  against the simpler dense configurations.
+- **The context metrics are not a retrieval measure here.** They gave
+  full marks to passages without the answer (c800 hw-15) and found the
+  one incomplete context that our labels missed (the app's
+  ilo-complaint-deadlines-after-filing). The page-labelled Recall and MRR
+  stay the retrieval measure; RAGAS context recall is a useful second look
+  at answers that score 0.
+
 ## Limitations
 
-- **The judge grades its own model.** RAGAS uses qwen3:8b, the model that
-  wrote the answers, as its judge (local only, no external judge). A model
-  judging its own answers may be lenient, so the RAGAS scores may be too high.
+- **The judge grades its own model, and errs both ways.** RAGAS uses
+  qwen3:8b, the model that wrote the answers, as its judge (local only, no
+  external judge). Measured on the hand-checked sample: on faithfulness it
+  is too strict (16 of 29 verdicts wrong in the 11 lowest scores, all
+  false rejections, often after rewording the answer into statements that
+  say something else); on the context metrics it was too lenient once
+  (full marks to passages without the answer). High faithfulness scores
+  were not checked beyond one in the trial, so leniency on faithfulness is
+  not measured. It is not exactly repeatable (4 of 60 scores changed
+  between two runs). The RAGAS numbers are a coarse check of grounding,
+  not a way to rank configurations.
 - **Almost every question was drafted with an LLM.** Only the 6 candidates
   were typed by a person; the 24 assisted questions were drafted with Claude
   and the synthetic ones by qwen3:8b. An LLM tends to reuse the document's
@@ -414,7 +541,10 @@ uninterrupted run. Pipeline time for the 539 answers: 27 minutes.
 - **Relevance labels list the pages the writer found.** The same rule can
   be written on other pages (the French anti-corruption guide restates the
   English guidelines); a right passage on an unlisted page counts as a
-  miss, so the retrieval scores are a lower bound.
+  miss, so the retrieval scores are a lower bound. In the other direction,
+  a page holds several chunks: a chunk from the expected page that lacks
+  the fact counts as relevant. The RAGAS check found 2 such answers (the
+  app's ilo-complaint-deadlines-after-filing, dense syn-answer-36).
 - **Related-domain answers.** With rule 4, 3 of 24 unanswerable test
   questions still get a related rule from another domain as the answer
   (two broad no-access questions, one not in the corpus). Nothing leaks
@@ -423,7 +553,7 @@ uninterrupted run. Pipeline time for the 539 answers: 27 minutes.
   no held-out set, so its small gain (+2) may be optimistic.
 - **A refusal is counted only when it is the fixed sentence.** An answer
   such as "The ANSSI guidelines do not specify a maximum length" refuses in
-  substance but counts as an answer; the answers' correctness is not
-  graded here (RAGAS, next step, judges faithfulness and relevance).
+  substance but counts as an answer. RAGAS grades faithfulness and
+  relevance of the answers to answerable questions only.
 - **Single-turn only.** The chat follow-up rewrite is not measured here
   (see docs/followup-rewrite.md).

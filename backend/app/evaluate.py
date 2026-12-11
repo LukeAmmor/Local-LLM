@@ -9,6 +9,7 @@ Commands (run from the repository root, after `uv run python -m app.testset buil
     uv run python -m app.evaluate answers --name answers_promptrule   # an experiment: its own files
     uv run python -m app.evaluate ragas       # RAGAS on the stored answers, local judge (eval group)
     uv run python -m app.evaluate ragas --ids hw-06,hw-15   # the trial (ragas_trial.*)
+    uv run python -m app.evaluate ragas --resume   # finish a stopped run: keeps the answers already judged
 The report and the charts come in the next step of Phase 5.
 
 retrieval
@@ -81,6 +82,8 @@ ragas
                                and judge calls of each metric, every judge reply
         ragas_summary.md       means per config, the judge's cost, failures
     With --ids: ragas_trial.jsonl and ragas_trial_summary.md (the trial).
+    With --resume: the answers already in the file are kept and skipped (a
+    run that was stopped); the summary covers every answer of the file.
 """
 
 import argparse
@@ -732,7 +735,7 @@ def score_one(judge, name: str, metric, row: dict, inputs: dict) -> dict:
             "seconds": round(time.perf_counter() - start, 2), "calls": len(judge.calls) - first_call}
 
 
-def run_ragas(s: Settings, ids: list[str]) -> int:
+def run_ragas(s: Settings, ids: list[str], resume: bool = False) -> int:
     from app.judge import BgeEmbeddings, OllamaJudge, make_metrics  # ragas: `eval` dependency group only
 
     answers = read_rows(s.eval_results_dir / "answers.jsonl")
@@ -749,15 +752,25 @@ def run_ragas(s: Settings, ids: list[str]) -> int:
         rows = [r for r in rows if r["id"] in ids]
     rows.sort(key=lambda r: s.ragas_configs.index(r["config"]))  # config by config (stable: test-set order)
 
-    judge = OllamaJudge(s)
-    metrics = make_metrics(judge, BgeEmbeddings(s), s)
-    load_model(s.ollama_url, s.llm_model, s.judge_num_ctx, s.llm_keep_alive, s.judge_timeout_s)
     out = s.eval_results_dir
     stem = "ragas_trial" if ids else "ragas"
-    results = []
+    path = out / f"{stem}.jsonl"
+    planned = {(r["id"], r["config"]) for r in rows}
+    results = [r for r in read_rows(path) if (r["id"], r["config"]) in planned] if resume else []
+    done = {(r["id"], r["config"]) for r in results}
+    todo = [r for r in rows if (r["id"], r["config"]) not in done]
+    if resume:
+        print(f"--resume: {len(results)} answers kept, {len(todo)} to go")
+    with open(path, "w", encoding="utf-8") as f:  # the kept rows only (drops a broken last line)
+        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in results)
+
     start = time.perf_counter()
-    with open(out / f"{stem}.jsonl", "w", encoding="utf-8") as f:
-        for row in rows:
+    if todo:
+        judge = OllamaJudge(s)
+        metrics = make_metrics(judge, BgeEmbeddings(s), s)
+        load_model(s.ollama_url, s.llm_model, s.judge_num_ctx, s.llm_keep_alive, s.judge_timeout_s)
+    with open(path, "a", encoding="utf-8") as f:
+        for row in todo:
             inputs = ragas_inputs(row, references[row["id"]])
             first_call = len(judge.calls)
             scores = {name: score_one(judge, name, metric, row, inputs) for name, metric in metrics.items()}
@@ -831,7 +844,8 @@ def ragas_summary(results: list[dict], s: Settings, elapsed: float, n_full: int,
         estimate += mean(seconds) * n_full / len(s.ragas_configs)  # each config has the same answerable questions
         lines.append(f"| {name} | {len(seconds)} | {statistics.median(seconds):.1f}, {mean(seconds):.1f} | "
                      f"{sum(seconds) / 60:.1f} |")
-    lines += ["", f"Wall time of this run: {elapsed / 60:.1f} min (model loading included). Largest judge prompt: "
+    lines += ["", f"Judge time over all answers: {sum(r['seconds'] for r in results) / 60:.1f} min (wall time "
+              f"of the last run, model loading included: {elapsed / 60:.1f} min). Largest judge prompt: "
               f"{max((c['prompt_tokens'] for c in calls), default=0)} tokens of {s.judge_num_ctx}. Judge calls: "
               f"{len(calls)}."]
     if trial:
@@ -858,6 +872,7 @@ def main() -> int:
                                         "e.g. answers_promptrule for an experiment")
     ragas = commands.add_parser("ragas", help="RAGAS on the stored answers, judged by the local LLM")
     ragas.add_argument("--ids", help="comma-separated question ids (the trial): writes ragas_trial.*")
+    ragas.add_argument("--resume", action="store_true", help="keep the answers already judged, judge the rest")
     args = parser.parse_args()
     s = get_settings()
     ids = [i.strip() for i in args.ids.split(",")] if getattr(args, "ids", None) else []
@@ -866,7 +881,7 @@ def main() -> int:
     if args.command == "answers":
         return run_answers(s, ids, args.resume, args.name)
     if args.command == "ragas":
-        return run_ragas(s, ids)
+        return run_ragas(s, ids, args.resume)
     return run_access(s, args.collection or s.qdrant_collection)
 
 

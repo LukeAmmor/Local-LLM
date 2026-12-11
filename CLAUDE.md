@@ -55,6 +55,7 @@ uv run python -m app.evaluate answers --resume            # finish a stopped run
 uv run python -m app.evaluate answers --name answers_promptrule   # an experiment in its own files
 uv run python -m app.evaluate ragas          # RAGAS on the stored answers, local judge (~1 h; eval group)
 uv run python -m app.evaluate ragas --ids phase2-deadline-hr,hw-06   # trial -> ragas_trial.* (gitignored)
+uv run python -m app.evaluate ragas --resume # finish a stopped run (keeps the answers already judged)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -650,10 +651,33 @@ silently swap the CUDA build for the CPU one.
   1,1,1,0,0) and recall 0.5 ("le contexte mentionne..."): the judge reads
   the reference's fact into the passages. Our page-level Recall/MRR got it
   right (first relevant rank 24).
+- RAGAS results (2026-12-11; docs/evaluation.md "RAGAS", eval/results/
+  ragas.*): 159 answers (53 x c400 hybrid+rerank, c400 dense, c800
+  hybrid+rerank), `ragas --resume` (added) in 6 foreground parts of 9.5
+  min, 52 min of judge time, 1,428 calls, 0 failed/NaN/cut, largest prompt
+  5,740 of 8,192. Faithfulness 0.939 / 0.942 / 0.947 (c800: 52, hw-15 is
+  a wrong refusal), answer relevancy 0.886 / 0.887 / 0.872, context
+  precision 0.959 / 0.950 / 0.945, context recall 0.981 / 0.981 / 0.984.
+  Hand check: the 11 faithfulness scores < 0.75 (10 lowest + a tie) are
+  ALL judge errors (right score 1.0): 16 of 29 verdicts wrong, all false
+  rejections (9 from the statement step rewording the answer: dropped
+  condition, "or" split into two obligations, invented condition; 7 wrong
+  verdicts on right statements). Corrected means 0.967 / 0.984 / 0.995.
+  The only answer whose passages miss the relevant page (c800 hw-15):
+  context precision 1.0 and recall 0.5, both should be 0 (4 of 7 verdicts
+  wrong). Extra check: the 2 context recall = 0.0 with a relevant page
+  given are RIGHT (other chunks of the expected page): the app's
+  ilo-complaint-deadlines-after-filing lacks the HRD one-month step
+  (paragraphs 3-5), which dense and c800 retrieved; our page-level label
+  counted it as relevant (limitation added). Repeatability: 4 of 60
+  scores changed between the trial and the full run (same inputs). Read
+  as: answers grounded; RAGAS cannot rank the 3 configs (gaps = 1-2
+  verdicts); context metrics are not a retrieval measure here; app config
+  unchanged.
 
 ## Reminders
 - HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) in
-  progress; steps 5.1, 5.2 and 5.3 committed (5.3 = answers on 7 configs,
+  progress; steps 5.1 to 5.4 committed (5.3 = answers on 7 configs,
   results in the decisions log "Answer results" and docs/evaluation.md),
   and the open-point decisions applied (decisions log "Open-point
   decisions": no uncited rule, no cut-off, prompt rule 4 KEPT).
@@ -663,18 +687,12 @@ silently swap the CUDA build for the CPU one.
   answers.jsonl was re-run with rule 4 for all 7 configs (decisions log
   "Answers re-run with rule 4"; committed f625839), so RAGAS reads the
   app's final behaviour.
-  5.4 RAGAS: code written and the 5-question trial run (decisions log
-  "Step 5.4 RAGAS code" and "RAGAS trial"), committed with the eval
-  group. NEXT (approved 2026-12-11): `--resume` for `ragas`, the full run
-  (159 answers, ~1 h) in the foreground in ~9-minute parts; hand-check
-  the 10 lowest faithfulness scores and the context scores of answers
-  whose passages miss the relevant page; judge error rate next to the
-  averages; docs/evaluation.md RAGAS section; commit. Do not start 5.5. Report the judge's measured
-  errors (decisions log "RAGAS trial") with the scores: faithfulness
-  errors go both ways, the context metrics are lenient; our page-level
-  retrieval metrics stay the primary retrieval measure.
-  Then docs/evaluation.md section, commit, and 5.5 report + charts. Stop
-  for approval after each step.
+  5.4 RAGAS DONE (2026-12-11; decisions log "RAGAS results"):
+  ragas.jsonl + ragas_summary.md committed, docs/evaluation.md section
+  "RAGAS (3 configurations)" with the hand check, the judge error rate and
+  the limitation. Phase 5 rule: stop for the student's approval of 5.4.
+  NEXT: 5.5 report + charts (matplotlib, eval group). Do NOT start it
+  before the student says so.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
