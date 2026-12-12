@@ -18,6 +18,7 @@ dependencies = [
     "fastapi>=0.165.0",          # web API (Phase 3)
     "uvicorn>=0.54.0",           # the server that runs the FastAPI app
     "pyjwt>=2.15.1",             # login tokens (JWT, HS256); passwords use hashlib.scrypt
+    "sentence-transformers>=6.3",  # Phase 6: loads and saves the fine-tuned embedder (the training loop is ours)
 ]
 
 # PyTorch must come from the PyTorch package index, not PyPI. It is chosen with

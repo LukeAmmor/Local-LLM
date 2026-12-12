@@ -143,40 +143,41 @@ Listed by a phase 5 test question:
 | split | chunks | pairs | same language | cross-lingual |
 |---|---|---|---|---|
 | train | 491 | 803 | 418 | 385 |
-| dev | 54 | 83 | 41 | 42 |
+| dev | 54 | 82 | 41 | 41 |
 
-Questions not used: 204 of 1090 (low rerank score 96, mentions its source 4, names its source vaguely 51, repeat 5, wrong language 48).
+Questions not used: 205 of 1090 (low rerank score 97, mentions its source 4, names its source vaguely 51, repeat 5, wrong language 48).
 
 | document | pairs |
 |---|---|
 | anssi-hygiene-en | 70 |
 | anssi-hygiene-fr | 65 |
-| wb-procurement-regs-en | 419 |
-| wb-procurement-regs-fr | 332 |
+| wb-procurement-regs-en | 416 |
+| wb-procurement-regs-fr | 334 |
 
-Filters: 41 s of reranker scoring on cuda.
+Filters: 78 s of reranker scoring on cuda.
 
 ## Filters (after the review of the sample)
 
+0. Lender written for the Borrower ("le Prêteur" for "the Borrower"): 69 questions repaired by --fix-borrower (le Prêteur -> l'Emprunteur; the text before is kept as "original" in pairs.jsonl); 0 still naming the lender, not used.
 1. Names its source vaguely: 51 questions not used.
 2. Base reranker (header + passage): per kind, the threshold is the score of the lowest 10% of the training pairs; the pairs of both splits under it are not used.
 
 | kind | threshold | train pairs scored | not used (train) | dev pairs scored | not used (dev) | median score (train) |
 |---|---|---|---|---|---|---|
-| same language | 0.8093 | 464 | 46 | 47 | 6 | 0.989 |
-| cross-lingual | 0.0208 | 427 | 42 | 44 | 2 | 0.628 |
+| same language | 0.8097 | 464 | 46 | 47 | 6 | 0.989 |
+| cross-lingual | 0.0177 | 427 | 42 | 44 | 3 | 0.597 |
 
 Pairs not used for their reranker score (lowest first):
 
 - 0.0002 (fr, cross-lingual, dev) wb-procurement-regs-en:129: Quelle est la finalité d'un accord-cadre selon les règlements ?
+- 0.0003 (fr, cross-lingual, train) wb-procurement-regs-en:234: Quels sont les facteurs clés que l'Emprunteur doit vérifier pour s'assurer d'une valeur pour l'argent obtenue ?
 - 0.0005 (fr, cross-lingual, train) wb-procurement-regs-en:130: Quelles sont les conditions permettant de justifier l'utilisation d'un accord-cadre ?
+- 0.0005 (fr, cross-lingual, train) wb-procurement-regs-en:158: Quel est le point clé que l'Emprunteur doit respecter pour s'assurer de la conformité avec l'Accord juridique lors des processus d'approvisionnement ?
+- 0.0008 (fr, cross-lingual, train) wb-procurement-regs-en:46: Que doit faire l'Emprunteur lorsqu'une plainte liée aux achats est soumise à lui ?
 - 0.0008 (fr, cross-lingual, train) wb-procurement-regs-en:107: Quelle est la finalité d'utiliser une demande de propositions ?
 - 0.0009 (en, cross-lingual, train) wb-procurement-regs-fr:48: What are the benefits of using a lease for the Borrower?
 - 0.0011 (en, cross-lingual, train) wb-procurement-regs-fr:18: Which types of contracts are not subject to the Market Award Regulation?
-- 0.0012 (fr, cross-lingual, train) wb-procurement-regs-en:158: Quel est le point clé que le Prêteur doit respecter pour s'assurer de la conformité avec l'Accord juridique lors des processus d'approvisionnement ?
-- 0.0013 (fr, cross-lingual, train) wb-procurement-regs-en:46: Que doit faire le Prêteur lorsqu'une plainte liée aux achats est soumise à lui ?
 - 0.0013 (fr, cross-lingual, train) wb-procurement-regs-en:74: Quel est le statut d'un consortium formé pour un appel d'offres spécifique ?
-- 0.0013 (fr, cross-lingual, train) wb-procurement-regs-en:234: Quels sont les facteurs clés que le Prêteur doit vérifier pour s'assurer d'une valeur pour l'argent obtenue ?
 - 0.0019 (en, cross-lingual, train) wb-procurement-regs-fr:143: What are the main objectives of the post-award review of market transactions?
 - 0.0020 (fr, cross-lingual, train) wb-procurement-regs-en:152: Quels sont les facteurs clés qui contribuent à obtenir une valeur pour l'argent dans le processus d'acquisition ?
 - 0.0020 (fr, cross-lingual, train) wb-procurement-regs-en:287: Quelles sont les conditions pour établir un Accord Cadre avec une entreprise ?
@@ -184,11 +185,12 @@ Pairs not used for their reranker score (lowest first):
 - 0.0027 (fr, cross-lingual, train) wb-procurement-regs-en:2: Quels sont les ressources disponibles pour aider les Emprunteurs à comprendre le processus d'approvisionnement ?
 - 0.0029 (fr, cross-lingual, train) wb-procurement-regs-en:71: Durant combien de temps la garantie de soumission doit-elle rester valide après l'expiration des soumissions ?
 - 0.0030 (fr, cross-lingual, train) wb-procurement-regs-en:169: Quels types de décisions peuvent être contestés via une plainte liée aux achats?
-- 0.0038 (fr, cross-lingual, train) wb-procurement-regs-en:288: Quelle est la responsabilité du Prêteur lors de la décision sur la stratégie d'un accord-cadre ?
+- 0.0030 (fr, cross-lingual, train) wb-procurement-regs-en:255: Combien de fournisseurs l'Emprunteur doit-il solliciter lorsqu'il utilise une demande de devis ?
+- 0.0034 (fr, cross-lingual, train) wb-procurement-regs-en:288: Quelle est la responsabilité de l'Emprunteur lors de la décision sur la stratégie d'un accord-cadre ?
+- 0.0041 (fr, cross-lingual, train) wb-procurement-regs-en:191: Quelles sont les capacités clés que l'Emprunteur doit démontrer dans le processus d'acquisition ?
 - 0.0041 (en, cross-lingual, dev) wb-procurement-regs-fr:88: What is the deadline for the Waiting Period to end?
 - 0.0043 (fr, cross-lingual, train) anssi-hygiene-en:26: Que doit faire un utilisateur si le message électronique est suspect ?
 - 0.0050 (fr, cross-lingual, train) wb-procurement-regs-en:265: Quelles sont les exigences pour publier l'avis de signature du contrat ?
-- 0.0051 (fr, cross-lingual, train) wb-procurement-regs-en:255: Combien de fournisseurs le Prêteur doit-il solliciter lorsqu'il utilise une demande de devis ?
 - 0.0054 (fr, cross-lingual, train) wb-procurement-regs-en:214: Quel est le montant maximum de la garantie de performance que l'on peut exiger d'une entreprise ?
 - 0.0054 (en, cross-lingual, train) wb-procurement-regs-fr:49: What are the minimum technical characteristics that used supplies must meet?
 - 0.0054 (en, cross-lingual, train) wb-procurement-regs-fr:219: Who is responsible for preparing the integrity report after the borrower decides to award the contract?
@@ -199,19 +201,19 @@ Pairs not used for their reranker score (lowest first):
 - 0.0075 (en, cross-lingual, train) wb-procurement-regs-fr:234: How long does the bidder have to wait before knowing if their proposal was selected?
 - 0.0089 (fr, cross-lingual, train) wb-procurement-regs-en:108: Quels types de biens ou de services peuvent être acquis à l'aide d'une demande de devis ?
 - 0.0097 (fr, cross-lingual, train) wb-procurement-regs-en:256: Quel critère principal est utilisé pour sélectionner la firme gagnante dans une enchère à rebours en ligne ?
+- 0.0102 (fr, cross-lingual, train) wb-procurement-regs-en:52: Quel est le risque encouru par l'Emprunteur s'il commence le processus d'acquisition avant la signature de l'Accord juridique ?
 - 0.0104 (en, cross-lingual, train) wb-procurement-regs-fr:96: Which website must the borrower use to publish the Market/Contract Award Notice if they don't have their own public website?
 - 0.0107 (fr, cross-lingual, train) wb-procurement-regs-en:238: Combien de jours ouvrables sont requis pour le pré-contrôle des demandes de candidature ?
 - 0.0109 (fr, cross-lingual, train) wb-procurement-regs-en:290: Quelle est la durée maximale d'un Accord Cadre et pendant combien de temps peut-il être prolongé ?
-- 0.0119 (fr, cross-lingual, train) wb-procurement-regs-en:191: Quelles sont les capacités clés que le Prêteur doit démontrer dans le processus d'acquisition ?
 - 0.0123 (fr, cross-lingual, train) wb-procurement-regs-en:271: Qui est responsable de l'appointment du commissaire à la probité ?
 - 0.0124 (fr, cross-lingual, train) wb-procurement-regs-en:224: Quelle est la finalité des critères pondérés et de leur pondération dans le processus d'évaluation ?
 - 0.0125 (en, cross-lingual, train) wb-procurement-regs-fr:225: Which currencies can be used for payments under international trade contracts?
 - 0.0129 (en, cross-lingual, train) wb-procurement-regs-fr:253: What should be included in the contract or order form for a commanditaire procurement process?
+- 0.0131 (fr, cross-lingual, dev) wb-procurement-regs-en:120: Quel soumissionnaire doit d'abord négocier l'Emprunteur selon les règlements ?
 - 0.0136 (en, cross-lingual, train) wb-procurement-regs-fr:140: What is the deadline for submitting reports to the Bank?
 - 0.0150 (fr, cross-lingual, train) wb-procurement-regs-en:80: Quel est le montant minimum d'un contrat pour être considéré comme à haut risque dans le calcul des pondérations ?
 - 0.0150 (en, cross-lingual, train) wb-procurement-regs-fr:154: How many working days does the Borrower have to acknowledge receipt of a complaint?
 - 0.0170 (fr, cross-lingual, train) wb-procurement-regs-en:56: Quelles sont les exigences pour utiliser un système de commande électronique pour l'envoi de documents de commande ?
-- 0.0177 (fr, cross-lingual, train) wb-procurement-regs-en:122: Quelles sont les conditions qui rendent le Dialogue Concurrentiel approprié pour une procédure d'acquisition ?
 - 0.0782 (fr, train) wb-procurement-regs-fr:234: Quelle est la durée du délai d'attente avant d'apprendre si son offre a été retenue ?
 - 0.1748 (fr, train) wb-procurement-regs-fr:223: Quel est le nombre minimum d'entreprises auxquelles les demandes de candidature doivent être adressées ?
 - 0.1861 (fr, train) wb-procurement-regs-fr:15: Quelle est la période maximale autorisée de suspension avant l'attribution du marché ?
@@ -238,10 +240,8 @@ Pairs not used for their reranker score (lowest first):
 - 0.5578 (fr, train) wb-procurement-regs-fr:14: Quelles sont les procédures pour passer des contrats dans les cas de besoin urgent d'assistance ?
 - 0.5624 (en, train) wb-procurement-regs-en:3: What is the definition of 'Application' in the context of these regulations?
 - 0.5649 (fr, train) wb-procurement-regs-fr:217: À quel moment le dossier financier est-il ouvert et évalué ?
-- 0.5655 (fr, train) wb-procurement-regs-fr:154: Combien de jours ouvrables le Prêteur a-t-il pour reconnaître la réception d'une plainte ?
 - 0.5847 (fr, dev) wb-procurement-regs-fr:88: Quelle est la date de fin du Délai d’Attente ?
 - 0.6403 (fr, train) wb-procurement-regs-fr:12: Quels sont les différents méthodes de sélection mentionnées dans le document ?
-- 0.6498 (fr, train) wb-procurement-regs-fr:112: Avec quel soumissionnaire le prêteur négociera-t-il en premier lieu ?
 - 0.6549 (en, train) anssi-hygiene-en:52: What should be defined to ensure the information system components are regularly updated?
 - 0.6584 (fr, dev) wb-procurement-regs-fr:186: Quels types de documents peuvent être utilisés pour évaluer l'impact des marchés ?
 - 0.6658 (en, train) anssi-hygiene-en:44: What should be done immediately if a security incident is detected?
@@ -264,6 +264,8 @@ Pairs not used for their reranker score (lowest first):
 - 0.8007 (en, dev) wb-procurement-regs-en:104: Which selection method requires a competitive dialogue?
 - 0.8046 (fr, train) wb-procurement-regs-fr:77: Quelles sont les deux options pour présenter une offre ou une proposition dans le dossier d'appel d'offres ?
 - 0.8076 (fr, train) anssi-hygiene-fr:15: Quel est le risque lié aux configurations par défaut des systèmes d'information ?
+- 0.8093 (en, train) wb-procurement-regs-en:205: What are some examples of certification systems that can be used to demonstrate sustainable management practices?
+- 0.8094 (en, train) wb-procurement-regs-en:80: What is the minimum value for a contract to be considered high value in the weighting calculation?
 
 ## Review sample (30 pairs drawn at random, seed 2026)
 
@@ -277,7 +279,7 @@ Each line: the question (its language; cross-lingual when it differs from the pa
    wb-procurement-regs-fr:252 (fr, section 'Annex XV. Framework Agreements'): Il indique les noms de toutes les entreprises parties à l’AC. Marchés à commandes Pour chaque acquisition réalisée dans le cadre de l’AC, une entreprise est sélectionn...
 4. (en) What are the conditions for state-owned enterprises to be eligible for contracts in the Borrower’s country? (rerank 0.9982)  
    wb-procurement-regs-en:43 (en, pp. 29-30): by an act of compliance with a decision of the United Nations Security Council taken under Chapter VII of the Charter of the United Nations, the Borrower’s country pro...
-5. (fr, cross-lingual) Quelles sont les capacités clés que le Prêteur doit démontrer dans le processus d'acquisition ? **(not used: low rerank score, 0.0119)**  
+5. (fr, cross-lingual) Quelles sont les capacités clés que l'Emprunteur doit démontrer dans le processus d'acquisition ? **(not used: low rerank score, 0.0041)**  
    wb-procurement-regs-en:191 (en, p. 97): a. procurement capacity to carry out the Procurement Process from planning to contract management; b. experience in implementing similar projects, track record, level ...
 6. (en, cross-lingual) What should be done if there are too many individual consultants to manage effectively? (rerank 0.1270)  
    wb-procurement-regs-fr:135 (fr, section 'Méthodes de sélection agréées pour des Consultants individuels'): Méthodes de sélection agréées pour des Consultants individuels Des Consultants individuels sont sélectionnés en vue d’une mission pour laquelle : une équipe d’experts ...

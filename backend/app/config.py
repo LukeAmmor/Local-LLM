@@ -232,6 +232,25 @@ class Settings(BaseSettings):
     # --filter: per kind (same language, cross-lingual), the pairs under the score of the lowest share of
     # the training pairs (base reranker) are not used (train and dev alike)
     pairs_rerank_drop_share: float = 0.1
+    # Training (app.finetune; values chosen in step 6.2, see eval/finetune/training_summary.md)
+    finetune_model_dir: Path = REPO_ROOT / "models" / "bge-m3-ft"  # gitignored: weights are never committed
+    finetune_device: Device = "cuda"
+    finetune_max_length: int = 512  # tokens per text; the longest training passage has 460
+    # Measured (eval/finetune/memory_b*.md, 8 GB GPU, longest passages): batch 32 pages to RAM; batch 16 with
+    # 18 frozen layers uses 6.86 of 7.93 GiB (whole GPU), with 12 frozen 7.45; batch 8 with 6 frozen 6.92.
+    # Rule: keep >= 1 GiB free for the desktop apps (they vary by about 1 GB), batch 16 for the negatives.
+    finetune_batch_size: int = 16  # questions per step, each with its passage and one hard negative
+    finetune_frozen_layers: int = 18  # lowest layers of 24 kept frozen (+ token embeddings): 76M weights trained
+    finetune_gradient_checkpointing: bool = True  # recompute activations in the backward pass: less memory
+    finetune_learning_rates: list[float] = [1e-5, 2e-5]  # each tried from the base model, chosen on dev
+    finetune_max_epochs: int = 3  # the dev set is scored after each epoch; the best epoch is kept
+    finetune_warmup_share: float = 0.1  # of all the steps of one learning rate's run; then constant
+    finetune_weight_decay: float = 0.01
+    finetune_temperature: float = 0.02  # scores / temperature before the cross-entropy (bge-m3's own value)
+    # dense cosine: too close to be a negative (measured: 1,117 pairs of the 545 passages, 93% inside one
+    # document, overlapping neighbours and similar paragraphs; 78 other-language versions)
+    finetune_near_passage_min: float = 0.80
+    finetune_negative_margin: float = 0.95  # a hard negative scores below this share of the answer's score
 
     @property
     def finetune_dir(self) -> Path:

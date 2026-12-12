@@ -4,8 +4,8 @@ import json
 from types import SimpleNamespace
 
 from app.config import Settings
-from app.pairs import (LOW_SCORE, VAGUE, check_question, chunk_row, dev_chunk_ids, excerpt, filter_pairs,
-                       prompt_and_schema, select_chunks)
+from app.pairs import (LOW_SCORE, VAGUE, WRONG_ROLE, borrower_for_lender, check_question, chunk_row, dev_chunk_ids,
+                       excerpt, filter_pairs, fix_borrower, prompt_and_schema, select_chunks)
 
 LANGUAGES = ["en", "fr"]
 LONG_TEXT = "The supplier shall deliver the goods within thirty days of the signature of the contract. " * 5
@@ -79,6 +79,46 @@ def test_a_question_that_names_its_source_vaguely_is_not_used():
     assert check_question("What is a Working Day according to the document?", "en", LANGUAGES) == VAGUE
     assert check_question("Quels types de projets ce règlement couvre-t-il ?", "fr", LANGUAGES) == VAGUE
     assert check_question("What do the Procurement Regulations say about joint ventures?", "en", LANGUAGES) == "ok"
+
+
+def test_a_question_that_names_the_lender_when_its_passage_names_the_borrower_is_not_used():
+    borrower = "The Borrower shall respond to a complaint within 15 Business Days."
+    question = "Combien de jours le Prêteur a-t-il pour répondre à une plainte ?"
+    assert check_question(question, "fr", LANGUAGES, borrower) == WRONG_ROLE
+    assert check_question("How many days does the Lender have to respond?", "en", LANGUAGES,
+                          "L'Emprunteur répond à la plainte dans un délai de 15 jours ouvrables.") == WRONG_ROLE
+    assert check_question(question.replace("le Prêteur", "l'Emprunteur"), "fr", LANGUAGES, borrower) == "ok"
+    assert check_question(question, "fr", LANGUAGES, "The Bank lends to the project.") == "ok"  # no Borrower
+
+
+def test_the_borrower_replaces_the_lender_with_french_elision():
+    assert borrower_for_lender("Que doit faire le Prêteur ?") == "Que doit faire l'Emprunteur ?"
+    assert borrower_for_lender("Le Prêteur peut-il refuser ?") == "L'Emprunteur peut-il refuser ?"
+    assert borrower_for_lender("Dans le pays du Prêteur ?") == "Dans le pays de l'Emprunteur ?"
+    assert borrower_for_lender("Permettre au Prêteur de comparer") == "Permettre à l'Emprunteur de comparer"
+    assert borrower_for_lender("Les Prêteurs et des prêteurs") == "Les Emprunteurs et des emprunteurs"
+    assert borrower_for_lender("Avec qui le prêteur négocie-t-il ?") == "Avec qui l'emprunteur négocie-t-il ?"
+    assert borrower_for_lender("ce Prêteur, une liste de prêteurs") == "cet Emprunteur, une liste d'emprunteurs"
+    assert borrower_for_lender("Les documents que le Prêteur conserve pour l’examen") == \
+        "Les documents que l’Emprunteur conserve pour l’examen"  # the question's own apostrophe
+    assert borrower_for_lender("How many days does the Lender have?") == "How many days does the Borrower have?"
+
+
+def test_fix_borrower_repairs_only_questions_on_a_borrower_passage_and_keeps_the_original():
+    def row(passage: str, question: str, title: str = "Regulations") -> dict:
+        return {"passage": f"{title} > Complaints\n\n{passage}", "text_start": len(title) + 15,
+                "questions": [{"question": question, "status": "ok"}]}
+    rows = [row("The Borrower shall respond.", "Que doit faire le Prêteur ?"),
+            row("The Bank lends to the project.", "Qui est le prêteur du projet ?"),  # no Borrower: kept as is
+            # the PDF split the word in the text; the header (what the embedder reads too) names the Borrowers
+            row("The Bor rower shall report.", "Quand le Prêteur fait-il rapport ?", "Regulations for Borrowers")]
+    repaired = fix_borrower(rows)
+    assert [(before, q["question"]) for q, before in repaired] == [
+        ("Que doit faire le Prêteur ?", "Que doit faire l'Emprunteur ?"),
+        ("Quand le Prêteur fait-il rapport ?", "Quand l'Emprunteur fait-il rapport ?")]
+    assert rows[0]["questions"][0]["original"] == "Que doit faire le Prêteur ?"
+    assert "original" not in rows[1]["questions"][0]
+    assert fix_borrower(rows) == []  # a second run repairs nothing
 
 
 def pair_row(chunk_id: str, split: str, questions: list[tuple[str, bool]]) -> dict:

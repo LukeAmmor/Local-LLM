@@ -60,6 +60,9 @@ uv run python -m app.evaluate report         # summary table + 4 charts for the 
 uv run python -m app.pairs                    # Phase 6: training pairs -> eval/finetune/pairs.jsonl (~11 min, Ollama)
 uv run python -m app.pairs --resume --stop-after 9   # go on after a stop; stop cleanly after 9 min
 uv run python -m app.pairs --filter           # then: drop vague questions + lowest reranker scores (~1 min)
+uv run python -m app.pairs --fix-borrower     # repair "Prêteur" written for the Borrower (done once; then --filter)
+uv run python -m app.finetune measure --batch-size 16   # GPU memory of a training step per frozen-layer count
+uv run python -m app.finetune train           # dev grid (learning rate x epoch) -> models/bge-m3-ft (~10 min)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -113,7 +116,11 @@ silently swap the CUDA build for the CPU one.
   matplotlib, eval group only);
   results in `eval/results/` (committed)
 - Phase 6 code in `backend/app/`: `pairs` (training pairs written by the local
-  LLM from the training documents; split and filters as settings finetune_*)
+  LLM from the training documents; split and filters as settings finetune_*),
+  `finetune` (plain PyTorch training loop, sentence-transformers loads/saves;
+  the model goes to `models/bge-m3-ft/`, gitignored; log and dev results in
+  `eval/finetune/training.jsonl` + `training_summary.md`, memory in `memory_b*.md`).
+  Report: `docs/finetune.md`
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -771,9 +778,76 @@ silently swap the CUDA build for the CPU one.
   chunk). The cross-lingual bottom mixes bad pairs ("demande de
   propositions" for an RFB passage) with right ones the reranker misjudges
   ("benefits of a lease" for the crédit-bail passage, 0.0009). Found
-  after the filter, NOT fixed (reported to the student): qwen3 translates
-  "Borrower" as "Prêteur" (lender, the opposite role) in 67 of the 68
-  questions that say "Prêteur"; 60 are still used (train 52, dev 8).
+  after the filter: qwen3 translates "Borrower" as "Prêteur" (lender, the
+  opposite role); repaired in the next entry.
+- Step 6.1 repair (student, 2026-12-12; docs/finetune.md "Finding"):
+  ALL 68 French questions that say "Prêteur" are wrong (the earlier "67 of
+  68" kept wb-procurement-regs-en:281, whose passage mentions "lenders"
+  as PPP financiers, but its question asks about the Borrower's duty in
+  3.3), plus 1 English question saying "the Lender" for "l'Emprunteur"
+  (wb-procurement-regs-fr:155): 69 (61 cross-lingual). `app.pairs
+  --fix-borrower` rewrote them (le -> l', du -> de l', au -> à l', de ->
+  d', ce -> cet, plural kept; the question's own apostrophe; Lender ->
+  Borrower; text before kept as "original"); then `--filter` again:
+  thresholds 0.8097 / 0.0177, 885 pairs (train 803 = 418 + 385, dev 82 =
+  41 + 41); 61 repaired used (train 54, dev 7). Why no filter caught it:
+  cross-lingual, the base reranker scored the WRONG question higher
+  (median 0.426 vs 0.308 corrected; corrected higher in 3 of 61) and base
+  dense too (cosine 0.670 vs 0.665; 16 of 61); same language both prefer
+  the corrected one. New check (generation and --filter): a question that
+  names the lender (Prêteur/Lender) while its passage, header included,
+  names the Borrower (Borrower/Emprunteur) -> "lender for the Borrower",
+  not used. Header included because wb-procurement-regs-en:165's text
+  says "Bor rower" (PDF split); its header names the Borrowers.
+
+- Step 6.2 memory measurement (2026-12-12, `app.finetune measure`, the
+  longest training passages = worst batch, whole-GPU use from the driver,
+  7.93 GiB GPU, desktop idle ~0.4 GB): batch 32 pages to RAM (first try,
+  stopped after 10 min at 7.8 GB, no step done). Gradient checkpointing is
+  required: batch 8 / 12 frozen without it fills the GPU, 6.73 s/step
+  (paging); with it 5.94 GiB, 0.86 s/step. Fused AdamW (no temporary copy
+  of the weights) saved ~0.5 GiB (batch 8 / 12 frozen: 6.70 -> 5.94 GiB).
+  Batch 8: 18 frozen 5.27, 12: 5.94, 6: 6.92, 0: 7.47 GiB. Batch 16: 18
+  frozen 6.86 (1.5 s/step), 12: 7.45, 6: 7.93 (full). Rule: keep >= 1 GiB
+  free for the desktop apps -> batch 16 with 18 frozen layers (76M of 568M
+  weights trained: the top 6 layers; token embeddings, lower layers and
+  the pooler frozen). Batch 8 with 6 frozen (227M) also fits; batch 16
+  chosen for 31 negatives per question instead of 15. Files
+  eval/finetune/memory_b8.md, memory_b16.md, memory_b8_nockpt.md.
+- Step 6.2 training (2026-12-12, `app.finetune train`, 8.7 min): plain
+  PyTorch loop, CLS of the last layer normalised (= bge-m3 dense; checked:
+  our encoding vs the vectors stored in Qdrant, cosine min 0.99971 over the
+  545 passages), contrastive loss at temperature 0.02 (bge-m3's own value),
+  in-batch negatives + 1 hard negative per question mined once with the
+  base model among the TRAINING passages (803/803 found), bf16 autocast,
+  float32 weights and AdamW, warm-up 10% then constant learning rate (so
+  "epoch k" = k epochs), seed 2026. False-negative rules: cosine >= 0.80
+  to the answer never a negative (in-batch masks too); a hard negative
+  scores < 0.95 x the answer. Measured after the first run: the 0.80 rule
+  catches 1,117 pairs, 93% inside one document (overlapping neighbours,
+  similar paragraphs), only 78 other-language versions (best
+  other-language cosine per passage: median 0.749): conservative for
+  training. The first run's dev metric ALSO counted those neighbours as
+  found (lenient: base MRR 0.746 -> 0.829); fixed to STRICT (the chunk the
+  question was written from) and the grid re-run: same choice. First
+  training (before the Prêteur repair; dev 83): base MRR 0.645, chose lr
+  2e-5 epoch 3 (0.710). RE-RUN after the repair (2026-12-12, 8.2 min, the
+  committed result; dev 82 questions, 545 passages, strict): base MRR
+  0.638 / R@1 0.524 / R@5 0.780 / R@10 0.829 (same language 0.701,
+  cross-lingual 0.575). lr 1e-5: 0.678, 0.691, 0.683; lr 2e-5: 0.702,
+  0.696, 0.668 (epochs 1-3). CHOSEN lr 2e-5, epoch 1: MRR 0.702, R@1
+  0.549, R@5 0.878, R@10 0.939, same 0.775, cross 0.628; 32 dev questions
+  ranked better, 8 worse, 42 same. Train loss 0.391 -> 0.122 -> 0.070.
+  The choice moved from epoch 3 to epoch 1: within noise (top three 0.702
+  / 0.696 / 0.691, about one question). On the 82 shared dev questions,
+  epoch 3 fell 0.713 -> 0.668; the 7 repaired dev questions explain ~0.013
+  (the base model also finds them harder once corrected, 0.680 -> 0.576:
+  the wrong wording made the dev set easier), the rest is spread over
+  other questions (different data + GPU nondeterminism: two runs of the
+  same command give step losses up to 0.014 apart). docs/finetune.md
+  "Step 6.2". Model saved to models/bge-m3-ft/ (sentence-transformers
+  folder, fp32 safetensors 2.27 GB, gitignored; no sparse head: sparse
+  stays base).
 
 ## Reminders
 - HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
@@ -781,17 +855,27 @@ silently swap the CUDA build for the CPU one.
   `uv run python -m app.evaluate report`; after a new RAGAS run, redo the
   hand check in eval/ragas_handcheck.yaml or the report stops).
   Phase 6 plan APPROVED 2026-12-11 (decisions log "Phase 6 plan").
-  Step 6.1 (training pairs) APPROVED 2026-12-12 with two cleanups and
-  committed (decisions log "Step 6.1" and "Step 6.1 cleanups"): 886
-  pairs. Step 6.2 (memory measurement, then training; settings chosen on
-  the dev set) IN PROGRESS. The final test evaluation (6.4) waits for the
-  student.
+  Step 6.1 committed (82108b4), then repaired on 2026-12-12 (asked by the
+  student): the 69 questions saying "Prêteur"/"Lender" for the Borrower
+  fixed by `app.pairs --fix-borrower` + `--filter`, and a new check
+  "lender for the Borrower" (decisions log "Step 6.1 repair",
+  docs/finetune.md "Finding"): 885 pairs.
+  Step 6.2 DONE and committed (asked by the student 2026-12-12): retrained
+  on the repaired pairs, CHOSEN lr 2e-5, epoch 1, dev MRR 0.638 -> 0.702
+  (decisions log "Step 6.2 training"; was epoch 3 before the repair:
+  within noise). Model in models/bge-m3-ft/ (gitignored; re-made by
+  `uv run python -m app.finetune train`, ~8 min).
+  NEXT: step 6.3 = index kb_ft (fine-tuned dense from models/bge-m3-ft +
+  base sparse; FlagEmbedding makes a RANDOM sparse head for that folder,
+  so sparse must come from the base model); step 6.4 = the final test
+  evaluation, run ONCE (the 32 held-out questions + the 21 "seen
+  documents" ones; base vs fine-tuned; dense / hybrid / + rerank; user's
+  groups and whole corpus).
   Measured for the evaluation (6.4): 32 answerable Phase 5 questions are
   entirely on test documents (none mixed), 21 on training documents. Base
   dense on the 32: MRR 0.891 / R@1 0.812 / R@5 1.000 with the user's
   groups, 0.864 / 0.781 / 0.969 over the whole corpus: compare with MRR,
-  R@1 and nDCG@10. sentence-transformers 6.3 is installed (pulled in by
-  FlagEmbedding).
+  R@1 and nDCG@10.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04

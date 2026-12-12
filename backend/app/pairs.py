@@ -25,8 +25,19 @@ Why these rules (Phase 6 plan, approved 2026-12-11):
     choice as app.synth): that would remove the hard examples.
   A question is not used when it is empty, too short or too long, talks
   about "the passage" or "the text", names its source vaguely ("selon le
-  document", "this regulation"), is in the wrong language, or repeats an
-  earlier question; the reason is kept in the file.
+  document", "this regulation"), names the lender ("Prêteur", "Lender")
+  when its passage names the Borrower ("Borrower", "Emprunteur"), is in the
+  wrong language, or repeats an earlier question; the reason is kept in the
+  file.
+  Lender for Borrower (found in step 6.1, docs/finetune.md): qwen3 wrote
+  "le Prêteur" (the lender, the opposite role) for the Borrower in 68
+  French questions and "the Lender" for "l'Emprunteur" once. In these
+  regulations the lender is the Bank; the Borrower runs the procurement.
+  --fix-borrower repaired those 69 questions once in pairs.jsonl (le
+  Prêteur -> l'Emprunteur, original text kept in the line); since then the
+  check above keeps such questions out of a new generation. It is strict:
+  a right question about lenders on a passage that also names the Borrower
+  is lost too (none in our pairs).
   Consistency filter (--filter, asked by the student after reading the
   sample): the base reranker scores every pair; the pairs under the score
   of the lowest pairs_rerank_drop_share of the TRAINING pairs are not used
@@ -41,6 +52,7 @@ How:
     uv run python -m app.pairs --resume          # go on after a stop: keeps the chunks already done
     uv run python -m app.pairs --resume --stop-after 9   # stop cleanly after 9 minutes
     uv run python -m app.pairs --filter          # then: vague-source check + reranker filter (~1 min, GPU)
+    uv run python -m app.pairs --fix-borrower    # repair "Prêteur" written for the Borrower (then --filter)
   Needs Qdrant (the app's collection) and Ollama (--filter: the reranker). One line per chunk: its
   passage exactly as the embedder reads it (with the "Title > Section"
   header when the index has one), its split (train or dev) and its
@@ -83,7 +95,14 @@ VAGUE_SOURCE = re.compile(  # "selon le document", "this regulation": which docu
     r"\baccording to (the|this) (document|guide|guideline|regulation|text)"
     r"|\bselon (le|la|ce|les) (document|guide|ligne directrice|texte|règlement)\b"
     r"|\b(this|ce) (guide|document|regulation|règlement)", re.IGNORECASE)
-VAGUE, LOW_SCORE = "names its source vaguely", "low rerank score"
+# The lender named where the passage names the Borrower: qwen3 translates Borrower as "Prêteur" (lender).
+LENDER = re.compile(r"\b(prêteurs?|preteurs?|lenders?)\b", re.IGNORECASE)
+BORROWER = re.compile(r"\b(borrowers?|emprunteurs?)\b", re.IGNORECASE)
+# --fix-borrower: an article before "Prêteur" becomes its elided form before "Emprunteur" (a vowel)
+LENDER_FR = re.compile(r"\b(?:(le|du|au|de|ce)\s+)?(prêteur|preteur)(s?)\b", re.IGNORECASE)
+ELIDED = {"le": "l{a}", "du": "de l{a}", "au": "à l{a}", "de": "d{a}", "ce": "cet "}  # {a}: the apostrophe
+VAGUE, LOW_SCORE, WRONG_ROLE = "names its source vaguely", "low rerank score", "lender for the Borrower"
+RECHECKED = (VAGUE, WRONG_ROLE, LOW_SCORE)  # statuses that --filter computes again
 MIN_QUESTION_CHARS, MAX_QUESTION_CHARS = 15, 300
 LEFT_OUT = {  # reason a training chunk gives no pairs -> how the summary names it
     "overlap": "close to a test chunk (dense cosine >= finetune_overlap_max)",
@@ -140,8 +159,9 @@ def dev_chunk_ids(kept: list, share: float, seed: int) -> set[str]:
     return set(ids[:round(share * len(ids))])
 
 
-def check_question(text: str, language: str, languages: list[str]) -> str:
-    """'ok', or why the question is not used for training."""
+def check_question(text: str, language: str, languages: list[str], passage: str = "") -> str:
+    """'ok', or why the question is not used for training. `passage`: as the embedder reads it, header
+    included (one chunk's text says "Bor rower", split by the PDF; its header names the Borrowers)."""
     if not text:
         return "empty"
     if len(text) < MIN_QUESTION_CHARS:
@@ -152,10 +172,44 @@ def check_question(text: str, language: str, languages: list[str]) -> str:
         return "mentions its source"
     if VAGUE_SOURCE.search(text):
         return VAGUE
+    if LENDER.search(text) and BORROWER.search(passage):
+        return WRONG_ROLE
     detected = detect_language(text)  # "unknown" (a tie) is accepted: short questions often tie
     if detected in languages and detected != language:
         return "wrong language"
     return "ok"
+
+
+def borrower_for_lender(question: str) -> str:
+    """The question with the Borrower in place of the lender. French: le Prêteur -> l'Emprunteur, du ->
+    de l', au -> à l', de -> d', ce -> cet, Prêteurs -> Emprunteurs (les, des, aux stay); the question's
+    own apostrophe (' or ’) is used. English: Lender -> Borrower."""
+    apostrophe = "’" if "’" in question else "'"
+
+    def french(match: re.Match) -> str:
+        article, word, plural = match.groups()
+        noun = ("E" if word[0].isupper() else "e") + "mprunteur" + plural
+        if not article:
+            return noun
+        elided = ELIDED[article.lower()].format(a=apostrophe)
+        return (elided[0].upper() + elided[1:] if article[0].isupper() else elided) + noun
+
+    question = LENDER_FR.sub(french, question)
+    return re.sub(r"\b([Ll])ender(s?)\b", lambda m: ("B" if m[1] == "L" else "b") + "orrower" + m[2], question)
+
+
+def fix_borrower(rows: list[dict]) -> list[tuple[dict, str]]:
+    """--fix-borrower, in place: every question that names the lender while its passage names the Borrower
+    is rewritten with borrower_for_lender(); its text before the repair is kept as "original". Returns the
+    (question, text before) pairs repaired. Running it again repairs nothing."""
+    repaired = []
+    for row in rows:
+        for q in row["questions"]:
+            if LENDER.search(q["question"]) and BORROWER.search(row["passage"]):
+                repaired.append((q, q["question"]))
+                q.setdefault("original", q["question"])
+                q["question"] = borrower_for_lender(q["question"])
+    return repaired
 
 
 def chunk_row(payload: dict, split: str, reply: dict | None, header: bool, languages: list[str],
@@ -163,16 +217,16 @@ def chunk_row(payload: dict, split: str, reply: dict | None, header: bool, langu
     """One line of pairs.jsonl: the passage as the embedder reads it, and the chunk's checked questions.
     `seen` holds the questions already accepted (lower case), to drop repeats; it is updated."""
     language = payload["language"] if payload["language"] in languages else payload["doc_language"]
+    passage = with_header(payload["title"], payload["section"], payload["text"]) if header else payload["text"]
     questions = []
     for lang in languages:
         text = one_line((reply or {}).get(f"question_{lang}", ""))
-        status = check_question(text, lang, languages) if reply else "no reply"
+        status = check_question(text, lang, languages, passage) if reply else "no reply"
         if status == "ok" and text.lower() in seen:
             status = "repeat"
         if status == "ok":
             seen.add(text.lower())
         questions.append({"language": lang, "cross_lingual": lang != language, "question": text, "status": status})
-    passage = with_header(payload["title"], payload["section"], payload["text"]) if header else payload["text"]
     return {"chunk_id": payload["chunk_id"], "doc_id": payload["doc_id"], "split": split, "language": language,
             "page_start": payload["page_start"], "page_end": payload["page_end"], "section": payload["section"],
             "passage": passage,
@@ -188,7 +242,7 @@ def ok_pairs(rows: list[dict]) -> list[tuple[dict, dict]]:
 def generated_pairs(rows: list[dict]) -> list[tuple[dict, dict]]:
     """The pairs that passed the checks at generation time, before --filter (the review sample is drawn
     from these, so it stays the sample the student read)."""
-    return [(r, q) for r in rows for q in r["questions"] if q["status"] in ("ok", VAGUE, LOW_SCORE)]
+    return [(r, q) for r in rows for q in r["questions"] if q["status"] in ("ok", *RECHECKED)]
 
 
 def lowest_share_threshold(scores: list[float], share: float) -> float:
@@ -202,10 +256,10 @@ def filter_pairs(rows: list[dict], score, share: float, languages: list[str]) ->
     threshold per kind (key: cross_lingual). Running it again gives the same result."""
     for row in rows:
         for q in row["questions"]:
-            if q["status"] in (VAGUE, LOW_SCORE):  # a previous --filter
+            if q["status"] in RECHECKED:  # a previous --filter
                 q["status"] = "ok"
-            if q["status"] == "ok":
-                q["status"] = check_question(q["question"], q["language"], languages)  # now with VAGUE_SOURCE
+            if q["status"] == "ok":  # now with VAGUE_SOURCE and LENDER
+                q["status"] = check_question(q["question"], q["language"], languages, row["passage"])
     pairs = ok_pairs(rows)
     for row, q in pairs:
         q["rerank"] = round(score(q["question"], row["passage"]), 4)
@@ -235,9 +289,13 @@ def place(row: dict) -> str:
 def filter_section(rows: list[dict], thresholds: dict[bool, float], share: float) -> list[str]:
     """The summary's account of --filter: how many pairs each cleanup removed, and the removed pairs."""
     kinds = {False: "same language", True: "cross-lingual"}
+    questions = [q for r in rows for q in r["questions"]]
     lines = ["## Filters (after the review of the sample)", "",
-             f"1. Names its source vaguely: {sum(q['status'] == VAGUE for r in rows for q in r['questions'])} "
-             "questions not used.",
+             f"0. Lender written for the Borrower (\"le Prêteur\" for \"the Borrower\"): "
+             f"{sum('original' in q for q in questions)} questions repaired by --fix-borrower (le Prêteur -> "
+             f"l'Emprunteur; the text before is kept as \"original\" in pairs.jsonl); "
+             f"{sum(q['status'] == WRONG_ROLE for q in questions)} still naming the lender, not used.",
+             f"1. Names its source vaguely: {sum(q['status'] == VAGUE for q in questions)} questions not used.",
              f"2. Base reranker ({'header + ' if rows and rows[0]['text_start'] else ''}passage): per kind, the "
              f"threshold is the score of the lowest {share:.0%} of the training pairs; the pairs of both splits "
              "under it are not used.", "",
@@ -416,6 +474,18 @@ def run_filter(s: Settings, trial: bool) -> int:
     return 0
 
 
+def run_fix_borrower(s: Settings, trial: bool) -> int:
+    """--fix-borrower: repair the questions that name the lender for the Borrower (no model runs)."""
+    path = s.finetune_dir / f"{'pairs_trial' if trial else 'pairs'}.jsonl"
+    rows = read_rows(path)
+    repaired = fix_borrower(rows)
+    write_rows(path, rows)
+    for q, before in repaired:
+        print(f"{before}\n  -> {q['question']}")
+    print(f"\n{len(repaired)} questions repaired. Written: {path}\nNext: uv run python -m app.pairs --filter")
+    return 0
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # questions contain accents; Windows consoles default to cp1252
     parser = argparse.ArgumentParser(description="Training pairs for fine-tuning the dense embedder (Phase 6).")
@@ -425,7 +495,11 @@ def main() -> int:
                         help="stop cleanly after this many minutes (then --resume)")
     parser.add_argument("--filter", action="store_true",
                         help="after the generation: drop vague questions and the lowest reranker scores")
+    parser.add_argument("--fix-borrower", action="store_true",
+                        help="repair the questions that say lender (Prêteur) for the Borrower; then --filter")
     args = parser.parse_args()
+    if args.fix_borrower:
+        return run_fix_borrower(get_settings(), trial=bool(args.limit))
     if args.filter:
         return run_filter(get_settings(), trial=bool(args.limit))
     return run(get_settings(), args.limit, args.resume, args.stop_after)
