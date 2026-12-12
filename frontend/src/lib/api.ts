@@ -120,8 +120,12 @@ export function getAudit(token: string, limit: number, offset: number, username:
 /**
  * A PDF page as an image. An <img src="/api/..."> cannot send the
  * Authorization header, so the image is fetched here and shown from memory.
+ * With a chunkId the backend marks that passage on the page.
  */
-export async function getPageImage(token: string, docId: string, page: number, signal: AbortSignal): Promise<Blob> {
-  const response = await call(`/documents/${encodeURIComponent(docId)}/pages/${page}`, token, { signal });
+export async function getPageImage(
+  token: string, docId: string, page: number, chunkId: string | undefined, signal: AbortSignal,
+): Promise<Blob> {
+  const query = chunkId ? `?chunk=${encodeURIComponent(chunkId)}` : "";
+  const response = await call(`/documents/${encodeURIComponent(docId)}/pages/${page}${query}`, token, { signal });
   return response.blob();
 }

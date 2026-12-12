@@ -1,6 +1,6 @@
 /**
- * Fetch a PDF page image (with the login token) and give back a local URL
- * for an <img>. An <img src="/api/..."> cannot send the Authorization header,
+ * Fetch a PDF page image (with the login token), with the cited passage marked
+ * on it, and give back a local URL for an <img>. An <img src="/api/..."> cannot send the Authorization header,
  * so the image is downloaded with fetch() and shown from memory (a blob URL).
  * The URL is released when the page changes or the panel closes.
  */
@@ -12,7 +12,7 @@ interface PageImage {
   error: string | null;
 }
 
-export function usePageImage(token: string, docId: string, page: number | null): PageImage {
+export function usePageImage(token: string, docId: string, page: number | null, chunkId?: string): PageImage {
   const [image, setImage] = useState<PageImage>({ url: null, error: null });
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function usePageImage(token: string, docId: string, page: number | null):
     const controller = new AbortController();
     let url: string | null = null;
     setImage({ url: null, error: null });
-    getPageImage(token, docId, page, controller.signal)
+    getPageImage(token, docId, page, chunkId, controller.signal)
       .then((blob) => {
         url = URL.createObjectURL(blob);
         setImage({ url, error: null });
@@ -32,7 +32,7 @@ export function usePageImage(token: string, docId: string, page: number | null):
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [token, docId, page]);
+  }, [token, docId, page, chunkId]);
 
   return image;
 }

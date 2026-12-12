@@ -93,7 +93,8 @@ silently swap the CUDA build for the CPU one.
     `ask` is the CLI
   - web API: `auth` (passwords, JWT, roles, effective groups; plain functions)
     -> `api` (FastAPI endpoints, SSE streaming, audit log, chats); `memory`
-    (follow-up rewrite, memory estimate, chat summary); `seed` creates the
+    (follow-up rewrite, memory estimate, chat summary); `highlight` (marks the
+    cited passage on the image of its PDF page); `seed` creates the
     demo users; `db` holds the `users`, `audit_log`, `chats` and `chat_turns` tables
 - `backend/tests/`: pytest
 - `frontend/`: Folio, the React web app (Vite). `src/lib/`: plain TypeScript (API
@@ -989,6 +990,31 @@ silently swap the CUDA build for the CPU one.
     (gitignored), checks the copy, then empties chats, chat_turns and
     audit_log in one transaction. Works while the API runs; the numbering
     starts at 1 again. 3 tests.
+- Step 7.5 highlighted passage (2026-12-12, `app.highlight`):
+  - A source has a `chunk_id`; the UI asks
+    `GET /api/documents/{doc_id}/pages/{n}?chunk=<chunk_id>`; the endpoint
+    reads the chunk's text in Qdrant (`vectorstore.get_chunk`) and marks it on
+    the page in memory (the PDF is never changed). A missing chunk, or a chunk
+    of another document, gives the plain page (same bytes, tested): nothing is
+    revealed. The document's access check comes first, as before.
+  - Matching: page and passage reduced to lowercase letters and digits (so line
+    breaks, cut words and ligatures do not matter), then the LONGEST run of
+    consecutive sentences found on the page (a passage over two pages = one run
+    per page). On the 535 PDF chunks of kb: all marked, 99.9% of the letters on
+    average, 89.8% at worst, 519 complete; 12 of 810 pages without marks (blank
+    or chapter pages inside a passage). Searching the remaining sentences too
+    was tried and removed: it mostly marked running headers.
+  - One rectangle annotation per line, yellow, blend mode Multiply, no outline.
+    PyMuPDF's ready-made highlight annotation has rounded ends that become big
+    ovals on large or vertical text.
+  - Cost: page image 61 -> 81 ms (median). PyMuPDF is documented as not
+    thread-safe and FastAPI serves pages from several threads: 180 pages on 8
+    threads gave the same images as one thread, so no lock was added.
+  - Checked in the real UI (1920x1080 and 1366x768, light and dark): two-page
+    passage, the new example card, a DOCX (unchanged: section note, no image),
+    a chat saved before this step (no chunk_id: plain page). Known limit: after
+    a re-index with other chunk settings, an old chat's chunk_id can point to
+    another passage of the same document.
 
 ## Reminders
 - HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
@@ -1026,9 +1052,15 @@ silently swap the CUDA build for the CPU one.
     measured while recording: 558 MiB free, no paging (docs/vram-budget.md,
     "With the screen recorder running"). Film the native stack (all
     measurements were made on it) + one short shot of docker compose.
-  - 7.5: chunk_id in the API sources, the page endpoint draws the passage
-    (word positions, see "Highlight feasibility"), small UI change, tests;
-    DOCX unchanged; retake screenshot 15. Must be done before recording.
+  - 7.5 DONE: approved, committed and pushed 2026-12-12 (decisions log "Step
+    7.5").
+  - NEXT: THE STUDENT RECORDS THE VIDEO (reminder "Recording day" below; tested
+    questions and questions to avoid: decisions log "Step 7.4"). Do not change
+    the app, the prompt or the settings before it is recorded: the demo
+    questions were checked on this version. For the short docker compose shot,
+    build the images again first (they hold the code from before step 7.5):
+    `docker compose --profile gpu up -d --build`, native API stopped.
+  - THEN 7.2, then 7.3, when the student asks. Neither is started.
   - 7.2: nine one-page files in docs/ (what, why, how, measured numbers,
     likely jury questions): overview, ingestion + chunking, embeddings +
     Qdrant, search + reranking, generation + citations, access control +
@@ -1037,11 +1069,11 @@ silently swap the CUDA build for the CPU one.
   - 7.3: README (what it is, Mermaid architecture, install and run, access
     control, evaluation table, fine-tuning result, limitations, future work).
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
-  the page image: step 7.5, approved 2026-12-12 (not started).
+  the page image: step 7.5, approved and done 2026-12-12.
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
   (items 1-6 and 10-14 fine; its findings were fixed, see the decisions log).
   Items 7, 8, 9 and 15, the follow-ups and the 7th example question: done in
-  step 7.4 (retake 15 after step 7.5).
+  step 7.4; 15 taken again with the marked page in step 7.5.
 - VRAM while recording: measured 2026-12-12 with the NVIDIA App (label
   obs-recording). If the recorder or its settings change, measure again (API
   stopped, recording on): `uv run python scripts/measure_vram.py --embed-device cpu --rerank-device cuda --num-ctx 4096 --label <name>`

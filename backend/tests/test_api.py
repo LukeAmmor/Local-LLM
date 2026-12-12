@@ -144,6 +144,7 @@ def client(tmp_path, prompts, memory_llm):
                 with pymupdf.open() as pdf:
                     for n in range(1, pages + 1):
                         pdf.new_page().insert_text((72, 72), f"{doc_id}, page {n}")
+                    pdf[0].insert_text((72, 100), chunk_payload(doc_id, group, path, 0)["text"])
                     pdf.save(str(file))
             session.add(Document(doc_id=doc_id, title=f"Title of {doc_id}", department=group, language="en",
                                  allowed_groups=[group], path=path, source_url="", page_count=pages or None))
@@ -310,6 +311,25 @@ def test_page_images(client):
     assert client.get("/api/documents/hr-policy/pages/3", headers=hr).status_code == 404
     docx = client.get("/api/documents/procurement-regs-fr/pages/1", headers=login(client, "procurement.officer"))
     assert docx.status_code == 400  # DOCX: no pages, cited by section
+
+
+def test_page_image_marks_the_cited_passage(client):
+    hr = login(client, "hr.officer")
+
+    def page(chunk_id: str | None, number: int = 1) -> bytes:
+        response = client.get(f"/api/documents/hr-policy/pages/{number}", headers=hr,
+                              params={"chunk": chunk_id} if chunk_id else None)
+        assert response.status_code == 200
+        return response.content
+
+    source = ask(client, "hr.officer")[-1][1]["sources"][0]
+    assert source["chunk_id"].startswith(source["doc_id"] + ":")  # what the UI sends back as ?chunk=
+    plain = page(None)
+    assert page("hr-policy:0") != plain  # the passage is on this page: marked
+    assert page("hr-policy:0", number=2) == page(None, number=2)  # not on page 2
+    assert page("hr-policy:99") == plain  # no such chunk (documents indexed again since)
+    # A chunk of a document hr cannot read gives the same page as a missing chunk.
+    assert page("procurement-rules:0") == plain
 
 
 # --- Roles: admin endpoints and audit log ---

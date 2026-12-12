@@ -88,6 +88,12 @@ def all_chunks(client: QdrantClient, collection: str, dense: bool = False, spars
             return chunks
 
 
+def get_chunk(client: QdrantClient, collection: str, chunk_id: str) -> dict | None:
+    """The payload of one chunk, or None if the collection does not hold it (any more)."""
+    points = client.retrieve(collection, ids=[point_id(chunk_id)], with_payload=True)
+    return points[0].payload if points else None
+
+
 def count_points(client: QdrantClient, collection: str, doc_id: str | None = None) -> int:
     flt = None
     if doc_id:

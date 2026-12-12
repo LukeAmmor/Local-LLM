@@ -13,7 +13,7 @@ Endpoints (all under /api, so the Phase 4 UI's dev server forwards a single pref
   DELETE /api/chats/{id}                   delete (its audit rows stay)    owner only
   POST /api/chats/{id}/continue            new chat starting from a summary of this one   owner only
   GET  /api/documents                      the documents I may read        logged in
-  GET  /api/documents/{doc_id}/pages/{n}   a PDF page as a PNG image       logged in + allowed
+  GET  /api/documents/{doc_id}/pages/{n}   a PDF page as a PNG image (?chunk=: passage marked)   logged in + allowed
   GET  /api/health                         Qdrant and Ollama status        anyone
   GET  /api/audit                          audit log, newest first         admin; manager (own departments)
   GET  /api/admin/users                    users (never password hashes)   admin
@@ -104,10 +104,12 @@ from app.config import Settings, get_settings
 from app.db import (AuditEntry, Chat, ChatTurn, Document, IndexedDocument, User, add_audit_entry, chat_topic,
                     chat_turns, create_chat, delete_chat, get_engine, get_own_chat, get_user, list_audit, list_chats)
 from app.generation import IDK, LLMReply, load_model
+from app.highlight import mark_passage
 from app.langdetect import detect_language
 from app.memory import chat_title, history_text, memory_used, rewrite_question, search_text, summarize
 from app.pipeline import RagPipeline, Result
 from app.retrieval import Candidate, can_read
+from app.vectorstore import get_chunk
 
 log = logging.getLogger("uvicorn.error")  # uvicorn's logger: our messages appear with its own lines
 router = APIRouter(prefix="/api")
@@ -199,9 +201,12 @@ def document_info(document: Document) -> dict:
 
 
 def source_info(number: int, c: Candidate) -> dict:
-    """A cited passage, as the UI shows it. PDF: page_start/page_end; DOCX: no pages, the section."""
+    """A cited passage, as the UI shows it. PDF: page_start/page_end; DOCX: no pages, the section.
+
+    chunk_id lets the UI ask for the page image with this passage marked.
+    """
     p = c.payload
-    return {"number": number, "doc_id": p["doc_id"], "title": p["title"], "section": p["section"],
+    return {"number": number, "chunk_id": p["chunk_id"], "doc_id": p["doc_id"], "title": p["title"], "section": p["section"],
             "page_start": p["page_start"], "page_end": p["page_end"], "language": p["language"],
             "text": p["text"], "rerank_score": c.rerank_score}
 
@@ -493,9 +498,14 @@ def my_documents(request: Request, user: User = Depends(current_user),
 
 @router.get("/documents/{doc_id}/pages/{page}", response_class=Response,
             responses={200: {"content": {"image/png": {}}, "description": "The page as a PNG image."}})
-def page_image(doc_id: str, page: int, request: Request, user: User = Depends(current_user),
-               session: Session = Depends(get_session)) -> Response:
-    """A PDF page (numbered from 1) as a PNG image, to show a source."""
+def page_image(doc_id: str, page: int, request: Request, chunk: str | None = None,
+               user: User = Depends(current_user), session: Session = Depends(get_session)) -> Response:
+    """A PDF page (numbered from 1) as a PNG image, to show a source.
+
+    `chunk` (a source's chunk_id): mark this passage on the page (app.highlight).
+    A chunk that does not exist any more, or that belongs to another document,
+    marks nothing: the plain page is returned, and nothing is revealed.
+    """
     s = request.app.state.settings
     document = session.get(Document, doc_id)
     if document is None or not can_read(document.allowed_groups, groups_of(request, user)):
@@ -505,10 +515,14 @@ def page_image(doc_id: str, page: int, request: Request, user: User = Depends(cu
     path = s.raw_dir / document.path
     if not path.exists():
         raise HTTPException(404, "the file of this document is missing on the server")
+    passage = get_chunk(request.app.state.pipeline.qdrant, s.qdrant_collection, chunk) if chunk else None
     with pymupdf.open(path) as pdf:
         if not 1 <= page <= pdf.page_count:
             raise HTTPException(404, "page not found")
-        png = pdf[page - 1].get_pixmap(dpi=s.page_image_dpi).tobytes("png")
+        pdf_page = pdf[page - 1]
+        if passage and passage["doc_id"] == doc_id:
+            mark_passage(pdf_page, passage["text"])  # in memory only: the file is never changed
+        png = pdf_page.get_pixmap(dpi=s.page_image_dpi).tobytes("png")
     # no-store: the browser does not keep confidential pages in its disk cache.
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 

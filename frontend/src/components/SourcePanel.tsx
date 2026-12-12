@@ -1,7 +1,7 @@
 /**
  * The side panel of a cited source: the passage given to the LLM, and for a
- * PDF the page it comes from, rendered by the backend as an image (arrows
- * when the passage runs over several pages). A DOCX has no fixed pages
+ * PDF the page it comes from, rendered by the backend as an image with the
+ * passage marked in yellow (arrows when it runs over several pages). A DOCX has no fixed pages
  * (Word lays them out when it opens the file), so it is cited by its section.
  */
 import { useState } from "react";
@@ -51,7 +51,7 @@ export function SourcePanel({ source, document, token, onClose }: Props) {
           </p>
         </div>
       ) : (
-        <PageViewer key={`${source.doc_id}-${source.page_start}`} token={token} source={source} />
+        <PageViewer key={source.chunk_id ?? `${source.doc_id}-${source.page_start}`} token={token} source={source} />
       )}
     </SidePanel>
   );
@@ -61,7 +61,7 @@ function PageViewer({ token, source }: { token: string; source: Source }) {
   const first = source.page_start as number;
   const last = source.page_end ?? first;
   const [page, setPage] = useState(first);
-  const image = usePageImage(token, source.doc_id, page);
+  const image = usePageImage(token, source.doc_id, page, source.chunk_id);
 
   return (
     <div className="mt-8">

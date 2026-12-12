@@ -23,6 +23,7 @@ export interface LoginResult {
 /** A cited passage, in the "done" event of /api/ask. PDF: pages; DOCX: no pages, a section. */
 export interface Source {
   number: number; // the [n] of the answer
+  chunk_id?: string; // missing in chats saved before step 7.5: their pages have no marks
   doc_id: string;
   title: string;
   section: string;
