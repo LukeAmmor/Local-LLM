@@ -63,6 +63,8 @@ uv run python -m app.pairs --filter           # then: drop vague questions + low
 uv run python -m app.pairs --fix-borrower     # repair "Prêteur" written for the Borrower (done once; then --filter)
 uv run python -m app.finetune measure --batch-size 16   # GPU memory of a training step per frozen-layer count
 uv run python -m app.finetune train           # dev grid (learning rate x epoch) -> models/bge-m3-ft (~10 min)
+uv run python -m app.ingest --collection kb_ft --dense-model models/bge-m3-ft   # Phase 6.3 index (--force after retraining)
+uv run python -m app.finetune evaluate        # Phase 6.4 final test, base vs fine-tuned (run ONCE; ~5 min)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -119,8 +121,10 @@ silently swap the CUDA build for the CPU one.
   LLM from the training documents; split and filters as settings finetune_*),
   `finetune` (plain PyTorch training loop, sentence-transformers loads/saves;
   the model goes to `models/bge-m3-ft/`, gitignored; log and dev results in
-  `eval/finetune/training.jsonl` + `training_summary.md`, memory in `memory_b*.md`).
-  Report: `docs/finetune.md`
+  `eval/finetune/training.jsonl` + `training_summary.md`, memory in `memory_b*.md`;
+  `evaluate` = the final test -> `eval/finetune/test.jsonl` + `test_summary.md`);
+  `Embedder(dense_model=...)` and `app.ingest --dense-model` give fine-tuned dense
+  + base sparse vectors (index `kb_ft`). Report: `docs/finetune.md`
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -847,7 +851,39 @@ silently swap the CUDA build for the CPU one.
   same command give step losses up to 0.014 apart). docs/finetune.md
   "Step 6.2". Model saved to models/bge-m3-ft/ (sentence-transformers
   folder, fp32 safetensors 2.27 GB, gitignored; no sparse head: sparse
-  stays base).
+  stays base). FlagEmbedding loads that folder: dense identical to
+  sentence-transformers (cosine 1.00000), sparse identical to the base.
+- Step 6.3 index kb_ft (2026-12-12, `app.ingest --collection kb_ft
+  --dense-model models/bge-m3-ft`, ~30 s on the GPU): `Embedder(...,
+  dense_model=folder)` loads the fine-tuned folder as a second
+  BGEM3FlagModel and reads ONLY its dense vectors (sparse from the base);
+  settings key gets "|dense=<folder>" (`index_settings` returns
+  dense_model); the weights are not in the key: --force after retraining.
+  Setting `finetune_collection` = "kb_ft". `vectorstore.all_chunks` got
+  `sparse=True`. Checked by `app.finetune evaluate` before measuring: same
+  789 chunks and text as kb, sparse identical (gap 0.0), stored dense =
+  our sentence-transformers encoding (cosine min 0.9995); fine-tuned vs
+  base dense of a chunk: mean 0.908, min 0.849.
+- Step 6.4 final test (2026-12-12, `app.finetune evaluate`, RUN ONCE, 2.6
+  min; eval/finetune/test.jsonl + test_summary.md, docs/finetune.md):
+  53 answerable Phase 5 questions = 32 held-out (all on test documents) +
+  21 seen (training documents, test pages kept out); base kb vs kb_ft;
+  modes dense / dense+rerank / hybrid / hybrid+rerank; scope user (asker +
+  public) and corpus (every group); rerank score cached per (question,
+  chunk), so rerank modes differ only by candidates. Base dense held-out
+  reproduces the pre-measured 0.891 / 0.812 / 1.000 (user) and 0.864 /
+  0.781 / 0.969 (corpus). RESULT, dense MRR base -> fine-tuned: held-out
+  0.891 -> 0.893 (user; 3 better, 3 worse, 26 same), 0.864 -> 0.867
+  (corpus; R@5 0.969 -> 1.000, hw-20 7 -> 3); seen 0.905 -> 0.888
+  (syn-answer-21 2 -> 7: French complaint-deadline training chunks pulled
+  to ranks 2-5 = memorised training style); dense+rerank and
+  hybrid+rerank IDENTICAL MRR (0.924 held-out, 0.944 seen); hybrid
+  held-out 0.818 -> 0.794. Cross-lingual held-out 0.847 -> 0.840 (user),
+  same language 0.917 -> 0.925. Training-document chunks in the held-out
+  top 5 (corpus, dense) 0.844 -> 0.562 (no pull towards trained docs).
+  Reading: the dev gain (+0.064, LLM-written, same style and documents)
+  does not transfer; base already at the test ceiling (R@5 1.000).
+  Recommendation (student decides, Phase 7): keep base bge-m3 in the app.
 
 ## Reminders
 - HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
@@ -860,22 +896,21 @@ silently swap the CUDA build for the CPU one.
   fixed by `app.pairs --fix-borrower` + `--filter`, and a new check
   "lender for the Borrower" (decisions log "Step 6.1 repair",
   docs/finetune.md "Finding"): 885 pairs.
-  Step 6.2 DONE and committed (asked by the student 2026-12-12): retrained
-  on the repaired pairs, CHOSEN lr 2e-5, epoch 1, dev MRR 0.638 -> 0.702
-  (decisions log "Step 6.2 training"; was epoch 3 before the repair:
-  within noise). Model in models/bge-m3-ft/ (gitignored; re-made by
-  `uv run python -m app.finetune train`, ~8 min).
-  NEXT: step 6.3 = index kb_ft (fine-tuned dense from models/bge-m3-ft +
-  base sparse; FlagEmbedding makes a RANDOM sparse head for that folder,
-  so sparse must come from the base model); step 6.4 = the final test
-  evaluation, run ONCE (the 32 held-out questions + the 21 "seen
-  documents" ones; base vs fine-tuned; dense / hybrid / + rerank; user's
-  groups and whole corpus).
-  Measured for the evaluation (6.4): 32 answerable Phase 5 questions are
-  entirely on test documents (none mixed), 21 on training documents. Base
-  dense on the 32: MRR 0.891 / R@1 0.812 / R@5 1.000 with the user's
-  groups, 0.864 / 0.781 / 0.969 over the whole corpus: compare with MRR,
-  R@1 and nDCG@10.
+  Step 6.2 DONE and committed (f5d5dbf, asked by the student 2026-12-12):
+  retrained on the repaired pairs, CHOSEN lr 2e-5, epoch 1, dev MRR
+  0.638 -> 0.702 (decisions log "Step 6.2 training"; was epoch 3 before
+  the repair: within noise). Model in models/bge-m3-ft/ (gitignored;
+  re-made by `uv run python -m app.finetune train`, ~8 min, then
+  `app.ingest --collection kb_ft --dense-model models/bge-m3-ft --force`).
+  Steps 6.3 (index kb_ft) and 6.4 (final test, run ONCE: do not re-run it
+  to tune anything) DONE and committed (decisions log "Step 6.3", "Step
+  6.4"; report docs/finetune.md): fine-tuning gives no measurable gain on
+  the held-out test (dense MRR 0.891 -> 0.893; with the reranker
+  identical). Phase 6 is DONE pending the student's review of
+  docs/finetune.md.
+  NEXT (student decides): Phase 6 approval; Phase 7 (Linux CPU server,
+  final demo check, recording). Open decision: keep the base bge-m3 in
+  the app (recommended: the test shows no gain).
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04

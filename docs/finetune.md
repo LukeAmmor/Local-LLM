@@ -1,7 +1,49 @@
 # Fine-tuning the dense embedder (Phase 6)
 
-Status: steps 6.1 (training pairs) and 6.2 (training) done; 6.3 (index)
-and 6.4 (final test) next. This page collects the findings of Phase 6.
+Status: done (2026-12-12). This page is the Phase 6 report: the summary
+first, then each step (training pairs, training, index, final test) and
+the limitations.
+
+## Summary
+
+The dense part of bge-m3 was fine-tuned on 803 question -> passage pairs
+written by qwen3:8b from the procurement regulations and the ANSSI hygiene
+guide, then tested once on the Phase 5 questions.
+
+| Questions (dense search) | Scope | MRR base -> fine-tuned | R@1 | R@5 | nDCG@10 |
+|---|---|---|---|---|---|
+| dev (82, LLM-written, training documents) | 545 training passages | 0.638 -> **0.702** | 0.524 -> 0.549 | 0.780 -> 0.878 | - |
+| held-out (32, test documents) | user's groups | 0.891 -> 0.893 | 0.812 -> 0.812 | 1.000 -> 1.000 | 0.708 -> 0.710 |
+| held-out (32) | whole corpus | 0.864 -> 0.867 | 0.781 -> 0.781 | 0.969 -> 1.000 | 0.683 -> 0.680 |
+| seen (21, training documents, test pages kept out) | user's groups | 0.905 -> 0.888 | 0.810 -> 0.810 | 1.000 -> 0.952 | 0.693 -> 0.638 |
+
+What the final test shows:
+
+1. **The dev gain does not transfer.** Fine-tuning raised the dev MRR by
+   0.064, but on the 32 held-out test questions dense search is unchanged
+   (MRR +0.002: 3 questions ranked better, 3 worse, 26 the same; one
+   question is 0.016 of MRR here). On the 21 questions about the training
+   documents it is slightly worse (one question falls from rank 2 to 7).
+2. **With the reranker, nothing changes.** Dense + rerank and hybrid +
+   rerank (the app) give the same MRR with both models (0.924 held-out,
+   0.944 seen): the answer is among the 30 candidates either way, and the
+   reranker puts the same passages first.
+3. **No pull towards the training documents.** Over the whole corpus, the
+   held-out questions get fewer chunks of the training documents in their
+   top 5 with the fine-tuned model (0.56 vs 0.84 on average, dense): it did
+   not learn to prefer the documents it saw.
+4. **Why.** The base model is already at the ceiling of this test set
+   (Recall@5 1.000 with the user's groups), so only the order can improve,
+   by one or two ranks. The dev questions come from the same LLM, the same
+   prompt and the same documents as the training pairs: they measure how
+   well the model learned that style, not how it serves people's questions
+   on new documents. Test documents are other subjects (harassment,
+   ransomware, a code of conduct, anti-corruption).
+5. **Recommendation for the app (the student decides in Phase 7):**
+   nothing in the test favours the fine-tuned model, so keep the base
+   bge-m3; it also avoids a second 2.3 GB model and the re-indexing that a
+   retrained model needs. The fine-tuned model and the `kb_ft` index stay
+   as the Phase 6 experiment.
 
 ## Plan (approved 2026-12-11)
 
@@ -163,3 +205,119 @@ agree on: fine-tuning adds about 0.05-0.07 dev MRR, and the training loss
 (0.07 after 3 epochs at 2e-5) shows the model can memorise these 803 pairs,
 so more epochs are not safer. The model is saved to `models/bge-m3-ft/`
 (fp32 safetensors, 2.27 GB, not in git; no sparse head).
+
+## Step 6.3: the index `kb_ft`
+
+`uv run python -m app.ingest --collection kb_ft --dense-model models/bge-m3-ft`
+(about 30 s on the GPU): the app's 789 chunks (400 tokens, header), with
+dense vectors from the fine-tuned model and sparse vectors from the base
+model. `Embedder(..., dense_model=folder)` loads the fine-tuned folder as a
+second model and reads only its dense vectors: FlagEmbedding would give
+that folder a random sparse head. The folder is part of the registry's
+settings key (`...|dense=models/bge-m3-ft`), its weights are not: after
+training again, re-index with `--force`.
+
+Checked before the test (`app.finetune evaluate` stops if any check fails):
+the same 789 chunks with the same text as `kb`; sparse vectors identical
+to the base model's (largest weight gap 0.0); stored dense vectors equal to
+our own sentence-transformers encoding with the fine-tuned model (cosine
+min 0.9995), so FlagEmbedding reads the folder as it was trained. The
+fine-tuned vector of a chunk has cosine 0.908 on average (min 0.849) with
+its base vector: the model moved, without being retrained from scratch.
+
+## Step 6.4: final test
+
+`uv run python -m app.finetune evaluate`, run once on 2026-12-12 (2.6 min;
+results: `eval/finetune/test_summary.md`, one line per question x model x
+scope x mode in `test.jsonl`). The 53 answerable Phase 5 questions, split
+by their expected documents: **held-out** (32, all on test documents, the
+main result) and **seen** (21, on training documents; their pages were
+kept out of the training pairs). No question mixes the two. Each question
+is asked as its user (scope "user", the app) and with every group (scope
+"corpus": the training documents compete with the answer). Relevance and
+metrics as in Phase 5 (page or DOCX section; rank among the 30
+candidates). The reranker scores each passage once per question, so a
+rerank mode differs between the two models only by its candidates.
+
+Check that the test is the Phase 5 one: the base dense results on the
+held-out questions equal the numbers measured before training (MRR 0.891,
+R@1 0.812, R@5 1.000 with the user's groups; 0.864 / 0.781 / 0.969 over
+the corpus).
+
+| Questions | Scope | Mode | MRR base | MRR fine-tuned | R@1 base | R@1 fine-tuned | R@5 base | R@5 fine-tuned |
+|---|---|---|---|---|---|---|---|---|
+| held-out (32) | user | dense | 0.891 | 0.893 | 0.812 | 0.812 | 1.000 | 1.000 |
+| held-out (32) | user | dense + rerank | 0.924 | 0.924 | 0.875 | 0.875 | 1.000 | 1.000 |
+| held-out (32) | user | hybrid | 0.818 | 0.794 | 0.719 | 0.688 | 0.938 | 0.906 |
+| held-out (32) | user | hybrid + rerank (app) | 0.924 | 0.924 | 0.875 | 0.875 | 1.000 | 1.000 |
+| held-out (32) | corpus | dense | 0.864 | 0.867 | 0.781 | 0.781 | 0.969 | 1.000 |
+| held-out (32) | corpus | dense + rerank | 0.918 | 0.918 | 0.875 | 0.875 | 0.969 | 0.969 |
+| held-out (32) | corpus | hybrid | 0.751 | 0.742 | 0.656 | 0.656 | 0.844 | 0.812 |
+| held-out (32) | corpus | hybrid + rerank | 0.922 | 0.922 | 0.875 | 0.875 | 1.000 | 1.000 |
+| seen (21) | user | dense | 0.905 | 0.888 | 0.810 | 0.810 | 1.000 | 0.952 |
+| seen (21) | user | dense + rerank | 0.944 | 0.944 | 0.905 | 0.905 | 1.000 | 1.000 |
+| seen (21) | user | hybrid | 0.869 | 0.862 | 0.810 | 0.810 | 0.905 | 0.905 |
+| seen (21) | user | hybrid + rerank (app) | 0.944 | 0.944 | 0.905 | 0.905 | 1.000 | 1.000 |
+
+(The seen questions give the same numbers over the whole corpus; nDCG@10
+and R@10 are in test_summary.md.)
+
+**Rank changes (dense).** Held-out: 3 better, 3 worse, 26 the same, in both
+scopes. Better: syn-answer-01 3 -> 2 and syn-answer-32 2 -> 1 in both
+scopes, ilo-complaint-recipient 3 -> 2 with the user's groups, hw-20 7 -> 3
+over the corpus (a French anti-corruption guide page rises above
+procurement chunks). Worse, in both scopes: phase2-deadline-hr 3 -> 4,
+hw-06 2 -> 3, syn-answer-33 1 -> 2. Seen: one
+question worse, syn-answer-21 2 -> 7 ("Quelle est la durée maximale pour
+que le Borrower réponde à une plainte concernant la transmission de
+l'intention d'attribuer le contrat ?", answer on an English page): the
+fine-tuned model fills ranks 2-5 with French complaint-deadline chunks of
+the regulations, the chunks of many near-identical training questions
+("Combien de jours ouvrables l'Emprunteur a-t-il pour répondre à une
+plainte..."). That is what memorising the training pairs looks like: a
+question in the training style is pulled to the training chunks.
+
+**By kind (dense, held-out, MRR base -> fine-tuned).** Same language (20):
+0.917 -> 0.925 (user), 0.874 -> 0.892 (corpus). Cross-lingual (12): 0.847
+-> 0.840 (user), 0.847 -> 0.826 (corpus). The dev set showed its largest
+gain on same-language questions too; across languages the test shows none.
+
+**Training documents in the top 5** (held-out questions, whole corpus, mean
+number of the 5 first chunks that come from a training document): dense
+0.844 -> 0.562, dense + rerank 0.531 -> 0.438, hybrid and hybrid + rerank
+unchanged (1.094, 0.562).
+
+## Limitations
+
+- **Small test, at its ceiling.** 32 held-out questions; dense search
+  already finds every answer in the top 5 with the user's groups, so only
+  one or two ranks per question can move. A gain smaller than about 0.03
+  MRR cannot be told from noise here.
+- **Dev set and training pairs share their author.** Both were written by
+  qwen3:8b with one prompt, from the same documents: the dev set rewards
+  the training style (it also carried the "Prêteur" error until the
+  repair). The choice of learning rate and epochs rests on 82 such
+  questions and moved from 3 epochs to 1 after a small data change.
+- **One domain shift.** Training documents are procurement and IT hygiene;
+  test documents are HR, ransomware, conduct and anti-corruption. The test
+  measures transfer to new documents, which is what an assistant whose
+  corpus grows needs; it does not measure a model trained on the same
+  documents as its questions (the "seen" set comes closest, and shows no
+  gain either).
+- **Only the top 6 of 24 layers were trained** (8 GB GPU), for at most 3
+  epochs, with LLM-written questions. A larger model share, more varied
+  questions or human-written pairs might give a different result.
+
+## How to reproduce
+
+```powershell
+uv run python -m app.pairs                     # pairs (~11 min, Ollama), then:
+uv run python -m app.pairs --fix-borrower      # repair "Prêteur" written for the Borrower
+uv run python -m app.pairs --filter            # vague names, lender for the Borrower, lowest reranker scores
+uv run python -m app.finetune train            # dev grid -> models/bge-m3-ft (~8 min)
+uv run python -m app.ingest --collection kb_ft --dense-model models/bge-m3-ft --force
+uv run python -m app.finetune evaluate         # the final test (~3 min)
+```
+
+Training on a GPU is not exactly repeatable (step losses up to 0.014 apart
+between two runs), so a new run may choose another epoch.

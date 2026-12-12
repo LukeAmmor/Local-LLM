@@ -251,6 +251,9 @@ class Settings(BaseSettings):
     # document, overlapping neighbours and similar paragraphs; 78 other-language versions)
     finetune_near_passage_min: float = 0.80
     finetune_negative_margin: float = 0.95  # a hard negative scores below this share of the answer's score
+    # Step 6.3: the app's chunks with fine-tuned dense vectors and base sparse vectors, built by
+    # `uv run python -m app.ingest --collection kb_ft --dense-model models/bge-m3-ft`
+    finetune_collection: str = "kb_ft"
 
     @property
     def finetune_dir(self) -> Path:

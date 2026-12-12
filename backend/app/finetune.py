@@ -1,4 +1,4 @@
-"""Phase 6, step 2: fine-tune the dense part of bge-m3 on the training pairs.
+"""Phase 6, steps 2 and 4: fine-tune the dense part of bge-m3 on the training pairs, then test it once.
 
 What: the training pairs of app.pairs (question -> passage of the training
 documents) teach the model to put a question's vector next to its passage's
@@ -44,16 +44,37 @@ Why these choices (Phase 6 plan, approved 2026-12-11):
     the CLS pooling config, so the model loads the same way anywhere); the
     training loop is the plain PyTorch below.
 
+Final test (step 4, `evaluate`, run ONCE, after step 3 built the index
+finetune_collection = the app's chunks with fine-tuned dense vectors and
+base sparse vectors):
+  - The 53 answerable Phase 5 questions: "held-out" (on the test documents,
+    never trained on: the main result) and "seen" (on training documents,
+    whose test pages were kept out of the pairs). Base index vs fine-tuned
+    index, same chunks; modes dense (the main comparison: only the dense
+    vectors changed), dense + rerank, hybrid, hybrid + rerank (the app);
+    scope "user" (the asker's groups + public, as in the app) and "corpus"
+    (every group: the fine-tuned model must not pull its training
+    documents above the answer). Relevance and metrics as in Phase 5
+    (app.metrics). The reranker scores each passage once per question, so
+    a rerank mode differs between the two models only by the candidates.
+  - It first checks the index: the same chunks, sparse vectors equal to the
+    base model's, dense vectors equal to our own encoding of the passages
+    with the fine-tuned model (FlagEmbedding loads the folder correctly).
+
 How:
     uv run python -m app.finetune measure                 # GPU memory per number of frozen layers
     uv run python -m app.finetune measure --frozen 12 --no-checkpointing
     uv run python -m app.finetune train                   # dev grid -> models/bge-m3-ft (~10 min)
+    uv run python -m app.finetune evaluate                # the final test (once; ~5 min)
   `train` needs Qdrant (to check that our encoding equals the vectors of the
   index). It writes eval/finetune/training.jsonl (one line per epoch and
   learning rate, with every step's loss) and training_summary.md.
+  `evaluate` needs Qdrant with both indexes; it writes eval/finetune/test.jsonl
+  (one line per question x model x scope x mode) and test_summary.md.
 """
 import argparse
 import json
+import math
 import random
 import sys
 import time
@@ -64,11 +85,18 @@ import torch
 import torch.nn.functional as F
 from qdrant_client import QdrantClient
 
+from app.chunking import with_header
 from app.config import Settings, get_settings
-from app.evaluate import read_rows
+from app.db import get_engine
+from app.embeddings import Embedder
+from app.evaluate import asker_groups, index_settings, load_testset, read_rows
+from app.manifest import load_manifest
+from app.metrics import first_relevant_rank, is_relevant, ndcg_at, recall_at, reciprocal_rank
 from app.model_files import local_model_path
 from app.pairs import ok_pairs
-from app.vectorstore import DENSE, all_chunks
+from app.rerank import Reranker
+from app.retrieval import can_read, check_access, search, user_groups
+from app.vectorstore import DENSE, SPARSE, all_chunks
 
 
 # --- Data -------------------------------------------------------------------------------------------
@@ -113,13 +141,15 @@ def mine_hard_negatives(question_vectors: torch.Tensor, passage_vectors: torch.T
 
 # --- Model ------------------------------------------------------------------------------------------
 
-def load_model(s: Settings):
-    """The base bge-m3 as a sentence-transformers model (CLS pooling + normalisation, from its folder)."""
+def load_model(s: Settings, folder: str | None = None):
+    """bge-m3 as a sentence-transformers model (CLS pooling + normalisation, from its folder): the base
+    model, or the fine-tuned `folder`."""
     from sentence_transformers import SentenceTransformer  # imported here: slow, and only needed to train
 
-    model = SentenceTransformer(local_model_path(s.embed_model), device=s.finetune_device)
+    name = folder or s.embed_model
+    model = SentenceTransformer(local_model_path(name), device=s.finetune_device)
     if model[1].pooling_mode != "cls":
-        raise SystemExit(f"{s.embed_model}: pooling {model[1].pooling_mode!r}, expected 'cls' (bge-m3 dense)")
+        raise SystemExit(f"{name}: pooling {model[1].pooling_mode!r}, expected 'cls' (bge-m3 dense)")
     return model
 
 
@@ -143,11 +173,11 @@ def encode(encoder, tokenizer, texts: list[str], max_length: int, device: str) -
 
 
 @torch.no_grad()
-def encode_all(encoder, tokenizer, texts: list[str], s: Settings) -> torch.Tensor:
+def encode_all(encoder, tokenizer, texts: list[str], s: Settings, max_length: int | None = None) -> torch.Tensor:
     """Vectors for many texts, by batches, without gradients and without dropout (on the CPU)."""
     encoder.eval()
-    size = s.finetune_batch_size
-    return torch.cat([encode(encoder, tokenizer, texts[i:i + size], s.finetune_max_length, s.finetune_device).cpu()
+    size, max_length = s.finetune_batch_size, max_length or s.finetune_max_length
+    return torch.cat([encode(encoder, tokenizer, texts[i:i + size], max_length, s.finetune_device).cpu()
                       for i in range(0, len(texts), size)])
 
 
@@ -456,9 +486,227 @@ def run_measure(s: Settings, frozen_list: list[int], batch_size: int, checkpoint
     return 0
 
 
+# --- Final test (step 6.4) --------------------------------------------------------------------------
+
+TEST_MODES = {  # name -> (search mode, rerank). Dense is the main comparison: only the dense vectors changed.
+    "dense": ("dense", False),
+    "dense+rerank": ("dense", True),
+    "hybrid": ("hybrid", False),
+    "hybrid+rerank": ("hybrid", True),  # the app's configuration
+}
+SCOPES = ("user", "corpus")  # the asker's groups (+ public, as in the app), or every group (the whole corpus)
+MODELS = ("base", "fine-tuned")
+TEST_METRICS = {"MRR": "rr", "R@1": "r1", "R@5": "r5", "R@10": "r10", "nDCG@10": "ndcg@10"}
+
+
+def question_set(q: dict, test_docs: set[str]) -> str:
+    """'held-out' when every expected document is a test document (never trained on), 'seen' when none is
+    (training documents, but not the pages of the test questions), 'mixed' otherwise."""
+    inside = [doc in test_docs for doc in q["relevant_doc_ids"]]
+    return "held-out" if all(inside) else "seen" if not any(inside) else "mixed"
+
+
+def rank_change(base: int | None, tuned: int | None) -> str:
+    """'better', 'worse' or 'same' for the rank of the first relevant chunk (None: not in the 30 candidates)."""
+    base, tuned = base or math.inf, tuned or math.inf
+    return "better" if tuned < base else "worse" if tuned > base else "same"
+
+
+def check_tuned_index(qdrant: QdrantClient, s: Settings, header: bool) -> dict:
+    """The fine-tuned index against the app's: the same chunks, the same sparse vectors (both made by the
+    base model; a random sparse head would differ completely), and dense vectors from the fine-tuned model:
+    our own encoding of every passage (sentence-transformers, as in training) must give the stored vector."""
+    base = {c.payload["chunk_id"]: c for c in all_chunks(qdrant, s.qdrant_collection, dense=True, sparse=True)}
+    tuned = {c.payload["chunk_id"]: c for c in all_chunks(qdrant, s.finetune_collection, dense=True, sparse=True)}
+    if base.keys() != tuned.keys() or any(base[c].payload["text"] != tuned[c].payload["text"] for c in base):
+        raise SystemExit(f"{s.finetune_collection} does not hold the chunks of {s.qdrant_collection}: index it again")
+    sparse_gap = 0.0
+    for chunk_id in base:
+        a, b = (dict(zip(c.vector[SPARSE].indices, c.vector[SPARSE].values)) for c in (base[chunk_id], tuned[chunk_id]))
+        sparse_gap = max([sparse_gap] + [abs(a.get(t, 0.0) - b.get(t, 0.0)) for t in a.keys() | b.keys()])
+    if sparse_gap > 0.01:
+        raise SystemExit(f"sparse vectors of {s.finetune_collection} differ from the base model's ({sparse_gap:.3f})")
+
+    ids = sorted(base)
+    payloads = [base[c].payload for c in ids]
+    texts = [with_header(p["title"], p["section"], p["text"]) if header else p["text"] for p in payloads]
+    model = load_model(s, str(s.finetune_model_dir))
+    ours = encode_all(model[0].auto_model, model.tokenizer, texts, s, s.embed_max_length)
+    del model
+    if s.finetune_device == "cuda":
+        torch.cuda.empty_cache()
+    stored = torch.tensor([tuned[c].vector[DENSE] for c in ids])
+    to_base = (stored * torch.tensor([base[c].vector[DENSE] for c in ids])).sum(dim=1)
+    to_ours = (stored * ours).sum(dim=1)
+    if to_ours.min().item() < 0.99:
+        raise SystemExit(f"dense vectors of {s.finetune_collection} are not the fine-tuned model's "
+                         f"(cosine min {to_ours.min().item():.4f})")
+    return {"chunks": len(ids), "sparse_max_gap": round(sparse_gap, 5),
+            "dense_vs_ours_min": round(to_ours.min().item(), 5),
+            "dense_vs_base_mean": round(to_base.mean().item(), 4), "dense_vs_base_min": round(to_base.min().item(), 4)}
+
+
+def run_evaluate(s: Settings) -> int:
+    """The final test: base vs fine-tuned dense on the Phase 5 questions, run once."""
+    start = time.perf_counter()
+    test_docs = set(s.finetune_test_docs)
+    manifest = {d.id: d for d in load_manifest(s.manifest_path).documents if not d.exclude}
+    all_groups = {g for d in manifest.values() for g in d.allowed_groups}
+    questions = [q for q in load_testset(s) if q["answerable"]]
+    for q in questions:
+        q["set"] = question_set(q, test_docs)
+    engine = get_engine(s.db_path)
+    base_index = index_settings(engine, s.qdrant_collection, s.embed_model)
+    tuned_index = index_settings(engine, s.finetune_collection, s.embed_model)
+    if base_index["dense_model"] or not tuned_index["dense_model"] or \
+            Path(tuned_index["dense_model"]).resolve() != s.finetune_model_dir.resolve():
+        raise SystemExit(f"{s.finetune_collection} must be indexed with --dense-model {s.finetune_model_dir} "
+                         f"and {s.qdrant_collection} without (registry: {tuned_index['dense_model']}, "
+                         f"{base_index['dense_model']})")
+    if {k: tuned_index[k] for k in ("chunk_size", "overlap", "header")} != \
+            {k: base_index[k] for k in ("chunk_size", "overlap", "header")}:
+        raise SystemExit(f"{s.finetune_collection} and {s.qdrant_collection} differ in chunking: {tuned_index}, "
+                         f"{base_index}")
+    qdrant = QdrantClient(url=s.qdrant_url, timeout=60)
+    check = check_tuned_index(qdrant, s, base_index["header"])
+    print(f"index check: {check}", flush=True)
+
+    embedders = {"base": Embedder(s.embed_model, s.embed_device, s.embed_fp16, s.embed_batch_size,
+                                  s.embed_max_length),
+                 "fine-tuned": Embedder(s.embed_model, s.embed_device, s.embed_fp16, s.embed_batch_size,
+                                        s.embed_max_length, dense_model=str(s.finetune_model_dir))}
+    collections = {"base": s.qdrant_collection, "fine-tuned": s.finetune_collection}
+    reranker = Reranker(s.rerank_model, s.rerank_device, s.rerank_fp16, s.rerank_batch_size, s.rerank_max_length)
+    chunks = [c.payload for c in all_chunks(qdrant, s.qdrant_collection)]  # the same chunks in both indexes
+
+    rows = []
+    for number, q in enumerate(questions, start=1):
+        scopes = {"user": user_groups(asker_groups(q["user_group"], all_groups), s.public_group),
+                  "corpus": user_groups(sorted(all_groups), s.public_group)}
+        scores = {}  # chunk id -> rerank score: a passage gets the same score in every configuration
+        for model_name in MODELS:
+            embedding = embedders[model_name].encode([q["question"]])[0]
+            for scope, groups in scopes.items():
+                n_relevant = sum(is_relevant(c, q["relevant_pages"], q["relevant_sections"])
+                                 for c in chunks if can_read(c["allowed_groups"], groups))
+                for search_mode in ("dense", "hybrid"):
+                    candidates = search(qdrant, collections[model_name], embedding, groups, search_mode,
+                                        s.retrieval_top_k, s.rrf_k)
+                    check_access(candidates, groups)
+                    new = [c for c in candidates if c.payload["chunk_id"] not in scores]
+                    texts = [with_header(c.payload["title"], c.payload["section"], c.payload["text"])
+                             if base_index["header"] else c.payload["text"] for c in new]
+                    scores |= dict(zip((c.payload["chunk_id"] for c in new), reranker.score(q["question"], texts)))
+                    for mode, (mode_search, rerank) in TEST_MODES.items():
+                        if mode_search != search_mode:
+                            continue
+                        ranked = sorted(candidates, key=lambda c: scores[c.payload["chunk_id"]], reverse=True) \
+                            if rerank else candidates
+                        flags = [is_relevant(c.payload, q["relevant_pages"], q["relevant_sections"]) for c in ranked]
+                        rows.append({
+                            "id": q["id"], "set": q["set"], "model": model_name, "scope": scope, "mode": mode,
+                            "language": q["language"], "origin": q["origin"],
+                            "cross_lingual": all(manifest[d].language != q["language"] for d in q["relevant_doc_ids"]),
+                            "n_relevant": n_relevant, "first_relevant_rank": first_relevant_rank(flags),
+                            "rr": reciprocal_rank(flags), "r1": recall_at(flags, 1), "r5": recall_at(flags, 5),
+                            "r10": recall_at(flags, 10), "ndcg@10": ndcg_at(flags, 10, n_relevant),
+                            "top5": [c.payload["chunk_id"] for c in ranked[:5]],
+                            "top5_training_docs": sum(c.payload["doc_id"] not in test_docs for c in ranked[:5]),
+                        })
+        print(f"[{number}/{len(questions)}] {q['id']} ({q['set']})", flush=True)
+
+    with open(s.finetune_dir / "test.jsonl", "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    minutes = (time.perf_counter() - start) / 60
+    summary = final_test_summary(rows, questions, check, s, minutes)
+    (s.finetune_dir / "test_summary.md").write_text(summary, encoding="utf-8", newline="\n")
+    print(f"\n{summary}\nWritten: {s.finetune_dir / 'test.jsonl'}, {s.finetune_dir / 'test_summary.md'}")
+    return 0
+
+
+def final_test_summary(rows: list[dict], questions: list[dict], check: dict, s: Settings, minutes: float) -> str:
+    """The Markdown summary of the final test: the metrics per configuration, the rank changes, the kinds of
+    question, and how many training-document chunks reach the top 5."""
+    def pick(**match) -> list[dict]:
+        return [r for r in rows if all(r[k] == v for k, v in match.items())]
+
+    def mean_of(chosen: list[dict], key: str) -> str:
+        return f"{sum(r[key] for r in chosen) / len(chosen):.3f}" if chosen else "-"
+
+    sets = [name for name in ("held-out", "seen", "mixed") if any(q["set"] == name for q in questions)]
+    count = {name: sum(q["set"] == name for q in questions) for name in sets}
+    lines = [
+        "# Final test of the fine-tuned embedder (Phase 6, step 4)", "",
+        f"Run once by `uv run python -m app.finetune evaluate` on {date.today().isoformat()} ({minutes:.1f} min): "
+        f"the {len(questions)} answerable Phase 5 questions, "
+        + ", ".join(f"{count[name]} {name}" for name in sets)
+        + f" (held-out: on the test documents, never trained on; seen: on training documents, whose test "
+        f"pages were kept out of the training pairs). Base index `{s.qdrant_collection}` (base dense + base "
+        f"sparse) vs `{s.finetune_collection}` (fine-tuned dense + base sparse), same chunks. Scope user = "
+        "the asker's groups + public (as in the app); corpus = every group. Rank of the first relevant chunk "
+        f"among the {s.retrieval_top_k} candidates (relevance as in Phase 5: page or DOCX section). Rerank "
+        "modes reorder those candidates with the base reranker.", "",
+        f"Index check: {check['chunks']} chunks, same text; sparse vectors equal to the base model's (largest "
+        f"weight gap {check['sparse_max_gap']}); stored dense vectors = our encoding with the fine-tuned model "
+        f"(cosine min {check['dense_vs_ours_min']}); cosine to the base dense vector of the same chunk: mean "
+        f"{check['dense_vs_base_mean']}, min {check['dense_vs_base_min']}.", "",
+        "## Results", "",
+        "| questions | scope | mode | model | " + " | ".join(TEST_METRICS) + " |",
+        "|---|---|---|---|" + "---|" * len(TEST_METRICS),
+    ]
+    for name in sets:
+        for scope in SCOPES:
+            for mode in TEST_MODES:
+                for model in MODELS:
+                    chosen = pick(set=name, scope=scope, mode=mode, model=model)
+                    lines.append(f"| {name} ({count[name]}) | {scope} | {mode} | {model} | "
+                                 + " | ".join(mean_of(chosen, key) for key in TEST_METRICS.values()) + " |")
+
+    lines += ["", "## Rank changes, dense (fine-tuned vs base)", "",
+              "| questions | scope | better | worse | same |", "|---|---|---|---|---|"]
+    changed = []
+    for name in sets:
+        for scope in SCOPES:
+            base = {r["id"]: r for r in pick(set=name, scope=scope, mode="dense", model="base")}
+            tuned = {r["id"]: r for r in pick(set=name, scope=scope, mode="dense", model="fine-tuned")}
+            verdicts = {qid: rank_change(base[qid]["first_relevant_rank"], tuned[qid]["first_relevant_rank"])
+                        for qid in base}
+            lines.append(f"| {name} | {scope} | " + " | ".join(str(list(verdicts.values()).count(v))
+                                                              for v in ("better", "worse", "same")) + " |")
+            changed += [(name, scope, qid, base[qid], tuned[qid]) for qid, v in verdicts.items() if v != "same"]
+    by_id = {q["id"]: q for q in questions}
+    lines += ["", "Questions whose rank changed (rank base -> fine-tuned; '-' = not in the candidates):", ""]
+    lines += [f"- {name}, {scope}: {qid} ({'cross-lingual, ' if b['cross_lingual'] else ''}{b['origin']}) "
+              f"{b['first_relevant_rank'] or '-'} -> {t['first_relevant_rank'] or '-'}: {by_id[qid]['question']}"
+              for name, scope, qid, b, t in changed] or ["- none"]
+
+    kinds = {"cross-lingual": lambda r: r["cross_lingual"], "same language": lambda r: not r["cross_lingual"]}
+    for origin in sorted({r["origin"] for r in rows}):
+        kinds[origin] = lambda r, o=origin: r["origin"] == o
+    for name in sets:
+        lines += ["", f"## MRR by kind of question, dense, {name}", "",
+                  "| kind | questions | " + " | ".join(f"{model} ({scope})" for scope in SCOPES for model in MODELS)
+                  + " |", "|---|---|" + "---|" * (len(SCOPES) * len(MODELS))]
+        for kind, keep in kinds.items():
+            cells = [mean_of([r for r in pick(set=name, scope=scope, mode="dense", model=model) if keep(r)], "rr")
+                     for scope in SCOPES for model in MODELS]
+            n = len([r for r in pick(set=name, scope="user", mode="dense", model="base") if keep(r)])
+            if n:
+                lines.append(f"| {kind} | {n} | " + " | ".join(cells) + " |")
+
+    lines += ["", "## Chunks of training documents in the top 5 (held-out questions, whole corpus)", "",
+              "Mean number of the 5 first chunks that come from a training document (the answer is never "
+              "there): does the fine-tuned model pull the documents it was trained on to the top?", "",
+              "| mode | base | fine-tuned |", "|---|---|---|"]
+    for mode in TEST_MODES:
+        lines.append(f"| {mode} | " + " | ".join(mean_of(pick(set="held-out", scope="corpus", mode=mode, model=model),
+                                                         "top5_training_docs") for model in MODELS) + " |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Fine-tune the dense part of bge-m3 (Phase 6, step 2).")
+    parser = argparse.ArgumentParser(description="Fine-tune the dense part of bge-m3 (Phase 6, steps 2 and 4).")
     commands = parser.add_subparsers(dest="command", required=True)
     measure = commands.add_parser("measure", help="GPU memory of a training step per number of frozen layers")
     measure.add_argument("--frozen", type=int, nargs="+", default=[18, 12, 6, 0], help="frozen layer counts to try")
@@ -468,11 +716,14 @@ def main() -> int:
     measure.add_argument("--max-step-seconds", type=float, default=30,
                          help="a slower step means the GPU pages to RAM: stop that setting")
     commands.add_parser("train", help="the dev-set grid, then the best model -> finetune_model_dir")
+    commands.add_parser("evaluate", help="the final test, base vs fine-tuned (run once)")
     args = parser.parse_args()
     s = get_settings()
     if args.command == "measure":
         return run_measure(s, args.frozen, args.batch_size or s.finetune_batch_size, not args.no_checkpointing,
                            args.steps, args.max_step_seconds)
+    if args.command == "evaluate":
+        return run_evaluate(s)
     return run_train(s)
 
 

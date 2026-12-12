@@ -7,6 +7,7 @@ Usage:
     uv run python -m app.ingest --collection kb_c256 --chunk-size 256
     uv run python -m app.ingest --no-header              # experiment: no "Title > Section" header
     uv run python -m app.ingest --force                  # re-index even if nothing changed
+    uv run python -m app.ingest --collection kb_ft --dense-model models/bge-m3-ft   # Phase 6 index
 
 For each document of data/manifest.yaml:
   0. A document with `exclude:` (kept in the manifest only as a documented
@@ -24,6 +25,11 @@ For each document of data/manifest.yaml:
 
 --dry-run stops after step 2, prints statistics, and writes the chunks to
 data/processed/chunks/<doc_id>.jsonl so they can be read and checked.
+
+--dense-model (Phase 6): the dense vectors come from this fine-tuned model
+folder, the sparse vectors still from the base model (app.embeddings). The
+folder is part of the registry's settings key, but its weights are not:
+after training the model again, re-index with --force.
 
 Ingestion runs on the GPU (setting ingest_embed_device), in its own process.
 To leave the GPU memory to the embedder, it first asks Ollama to unload any
@@ -121,10 +127,14 @@ def main() -> int:
     p.add_argument("--no-header", action="store_true", help="do not prepend 'Title > Section' to embedded text")
     p.add_argument("--force", action="store_true", help="re-index even if file and settings are unchanged")
     p.add_argument("--dry-run", action="store_true", help="parse and chunk only, write chunks to data/processed/")
+    p.add_argument("--dense-model", metavar="FOLDER",
+                   help="dense vectors from this fine-tuned model (sparse vectors: still the base model)")
     args = p.parse_args()
 
     add_header = s.chunk_add_header and not args.no_header
     settings_key = f"{s.embed_model}|size={args.chunk_size}|overlap={args.overlap}|header={int(add_header)}"
+    if args.dense_model:
+        settings_key += f"|dense={args.dense_model}"
     manifest = load_manifest(s.manifest_path)
     entries = [manifest.get(i) for i in args.only] if args.only else manifest.documents
     counter = HFTokenCounter(load_tokenizer(s.embed_model))
@@ -132,7 +142,8 @@ def main() -> int:
     if not args.dry_run:
         if s.ingest_embed_device == "cuda":
             unload_ollama_models(s.ollama_url)
-        embedder = Embedder(s.embed_model, s.ingest_embed_device, s.embed_fp16, s.embed_batch_size, s.embed_max_length)
+        embedder = Embedder(s.embed_model, s.ingest_embed_device, s.embed_fp16, s.embed_batch_size,
+                            s.embed_max_length, dense_model=args.dense_model)
         qdrant = QdrantClient(url=s.qdrant_url, timeout=60)
         ensure_collection(qdrant, args.collection)
         engine = get_engine(s.db_path)

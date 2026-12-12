@@ -152,8 +152,8 @@ def index_settings(engine, collection: str, embed_model: str) -> dict:
     """Chunk size, overlap and header of a collection, read from the ingestion registry.
 
     The registry stores one settings key per indexed document, for example
-    "BAAI/bge-m3|size=400|overlap=0.15|header=1"; all documents of an index
-    must share it, and the questions must be embedded with the same model.
+    "BAAI/bge-m3|size=400|overlap=0.15|header=1" (Phase 6 index: "...|dense=models/bge-m3-ft");
+    all documents of an index must share it, and the questions must be embedded with the same model.
     """
     with Session(engine) as session:
         keys = set(session.exec(select(IndexedDocument.settings_key)
@@ -165,7 +165,8 @@ def index_settings(engine, collection: str, embed_model: str) -> dict:
     if model != embed_model:
         raise SystemExit(f"collection {collection} was embedded with {model}, the questions use {embed_model}")
     values = dict(field.split("=") for field in fields)
-    return {"chunk_size": int(values["size"]), "overlap": float(values["overlap"]), "header": values["header"] == "1"}
+    return {"chunk_size": int(values["size"]), "overlap": float(values["overlap"]), "header": values["header"] == "1",
+            "dense_model": values.get("dense")}  # Phase 6: the fine-tuned folder of the dense vectors, or None
 
 
 def asker_groups(user_group: str, all_groups: set[str]) -> list[str]:

@@ -1,13 +1,15 @@
 """Tests of app.finetune that need no model: nearly identical passages, hard-negative mining, the loss
-mask, the loss, the dev metrics, freezing and the batches."""
+mask, the loss, the dev metrics, freezing, the batches, and the final test's question sets, rank changes
+and summary."""
 import math
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from app.finetune import (batches, contrastive_loss, freeze, mine_hard_negatives, near_passages, not_negatives,
-                          rank_metrics)
+from app.config import Settings
+from app.finetune import (MODELS, SCOPES, TEST_MODES, batches, contrastive_loss, final_test_summary, freeze,
+                          mine_hard_negatives, near_passages, not_negatives, question_set, rank_change, rank_metrics)
 
 
 def unit(*rows: list[float]) -> torch.Tensor:
@@ -93,3 +95,36 @@ def test_batches_cover_every_pair_once_in_a_seeded_order():
     assert sorted(p["n"] for b in first for p in b) == list(range(10))
     assert first == batches(pairs, 4, seed=1) and first != batches(pairs, 4, seed=2)
 
+
+def test_a_question_is_held_out_when_all_its_documents_are_test_documents():
+    test_docs = {"ilo-policy", "wb-guide-fr"}
+    assert question_set({"relevant_doc_ids": ["ilo-policy"]}, test_docs) == "held-out"
+    assert question_set({"relevant_doc_ids": ["regs-en", "regs-fr"]}, test_docs) == "seen"
+    assert question_set({"relevant_doc_ids": ["wb-guide-fr", "regs-fr"]}, test_docs) == "mixed"
+
+
+def test_rank_change_counts_a_question_outside_the_candidates_as_last():
+    assert rank_change(3, 1) == "better" and rank_change(1, 3) == "worse" and rank_change(2, 2) == "same"
+    assert rank_change(None, 30) == "better" and rank_change(5, None) == "worse" and rank_change(None, None) == "same"
+
+
+def test_the_final_summary_averages_each_configuration_and_lists_the_rank_changes():
+    questions = [{"id": "q1", "set": "held-out", "question": "Who receives a complaint?"},
+                 {"id": "q2", "set": "seen", "question": "Quel est le délai ?"}]
+    rows = []
+    for q in questions:
+        for model in MODELS:
+            for scope in SCOPES:
+                for mode in TEST_MODES:
+                    rank = 2 if (q["id"], model) == ("q1", "base") else 1  # q1 moves from rank 2 to rank 1
+                    rows.append({"id": q["id"], "set": q["set"], "model": model, "scope": scope, "mode": mode,
+                                 "cross_lingual": q["id"] == "q2", "origin": "synthetic",
+                                 "first_relevant_rank": rank, "rr": 1 / rank, "r1": float(rank == 1), "r5": 1.0,
+                                 "r10": 1.0, "ndcg@10": 1 / rank, "top5_training_docs": 0})
+    check = {"chunks": 3, "sparse_max_gap": 0.0, "dense_vs_ours_min": 0.9999, "dense_vs_base_mean": 0.9,
+             "dense_vs_base_min": 0.8}
+    summary = final_test_summary(rows, questions, check, Settings(), 1.0)
+    assert "| held-out (1) | user | dense | base | 0.500 | 0.000 | 1.000 | 1.000 | 0.500 |" in summary
+    assert "| held-out (1) | user | dense | fine-tuned | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |" in summary
+    assert "| held-out | user | 1 | 0 | 0 |" in summary and "| seen | corpus | 0 | 0 | 1 |" in summary
+    assert "- held-out, user: q1 (synthetic) 2 -> 1: Who receives a complaint?" in summary
