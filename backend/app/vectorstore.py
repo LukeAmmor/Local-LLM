@@ -76,11 +76,12 @@ def upsert_chunks(client: QdrantClient, collection: str, payloads: list[dict], e
         client.upsert(collection, points=points[start : start + UPSERT_BATCH], wait=True)
 
 
-def all_chunks(client: QdrantClient, collection: str) -> list[models.Record]:
-    """Every chunk of the collection (payloads, no vectors), read page by page."""
+def all_chunks(client: QdrantClient, collection: str, dense: bool = False) -> list[models.Record]:
+    """Every chunk of the collection (payloads; with dense=True also the dense vectors), read page by page."""
     chunks, offset = [], None
     while True:
-        points, offset = client.scroll(collection, limit=256, offset=offset, with_payload=True, with_vectors=False)
+        points, offset = client.scroll(collection, limit=256, offset=offset, with_payload=True,
+                                       with_vectors=[DENSE] if dense else False)
         chunks += points
         if offset is None:
             return chunks

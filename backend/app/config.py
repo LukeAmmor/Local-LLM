@@ -208,6 +208,36 @@ class Settings(BaseSettings):
         """Per-question results and summaries of app.evaluate (committed)."""
         return self.eval_dir / "results"
 
+    # --- Fine-tuning the dense embedder (Phase 6) ---
+    # Split by document: these documents are only used to TEST the fine-tuned
+    # model, never to train it. A document and its translation stay on the
+    # same side (both World Bank anti-corruption documents are here).
+    finetune_test_docs: list[str] = [
+        "anssi-ransomware-fr",
+        "itcilo-conduct-en",
+        "ilo-harassment-policy-en",
+        "wb-anticorruption-en",
+        "wb-anticorruption-guide-fr",
+    ]
+    # A training chunk this similar (bge-m3 dense cosine) to any test chunk is
+    # left out: the procurement regulations restate the anti-corruption
+    # guidelines. 0.75 drops 27 of 668 chunks (0.80 would drop 11).
+    finetune_overlap_max: float = 0.75
+    finetune_dev_share: float = 0.1  # share of the training chunks kept apart to choose epochs and learning rate
+    finetune_seed: int = 2026  # same seed = same dev chunks and same review sample
+    # app.pairs: the LLM writes one English and one French question per chunk.
+    pairs_min_chunk_chars: int = 300  # shorter chunks and tables of contents give poor questions
+    pairs_num_predict: int = 300  # longest LLM reply (two questions in JSON)
+    pairs_review_sample: int = 30  # pairs drawn at random for the student to read
+    # --filter: per kind (same language, cross-lingual), the pairs under the score of the lowest share of
+    # the training pairs (base reranker) are not used (train and dev alike)
+    pairs_rerank_drop_share: float = 0.1
+
+    @property
+    def finetune_dir(self) -> Path:
+        """Training pairs and their summary (committed); the model itself goes to models/ (gitignored)."""
+        return self.eval_dir / "finetune"
+
     # --- Authentication (Phase 3) ---
     # The secret signs the login tokens: whoever knows it can forge a token for
     # any user. It lives in .env only, never in the repository, and the API

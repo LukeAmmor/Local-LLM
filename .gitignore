@@ -18,6 +18,7 @@ data/*.db-journal
 
 # --- Evaluation smoke runs (`--ids`): checks before a full run, not results ---
 eval/results/*_trial*
+eval/finetune/*_trial*
 
 # --- Model weights and caches (fine-tuned models live in models/) ---
 models/

@@ -94,10 +94,12 @@ def one_line(text: str) -> str:
     return " ".join(str(text).split())
 
 
-def ask_json(s: Settings, system: str, user: str, schema: dict) -> dict | None:
-    """One LLM call whose reply is JSON matching `schema` (None if it was cut off and does not parse)."""
+def ask_json(s: Settings, system: str, user: str, schema: dict, num_predict: int | None = None) -> dict | None:
+    """One LLM call whose reply is JSON matching `schema` (None if it was cut off and does not parse).
+    The reply is at most num_predict tokens (default: the setting synth_num_predict)."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    for kind, value in chat_stream(s.ollama_url, s.llm_model, messages, s.llm_num_ctx, s.synth_num_predict,
+    for kind, value in chat_stream(s.ollama_url, s.llm_model, messages, s.llm_num_ctx,
+                                   num_predict or s.synth_num_predict,
                                    s.llm_temperature, s.llm_keep_alive, s.llm_timeout_s, json_schema=schema):
         if kind == "done":
             try:

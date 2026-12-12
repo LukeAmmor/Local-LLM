@@ -57,6 +57,9 @@ uv run python -m app.evaluate ragas          # RAGAS on the stored answers, loca
 uv run python -m app.evaluate ragas --ids phase2-deadline-hr,hw-06   # trial -> ragas_trial.* (gitignored)
 uv run python -m app.evaluate ragas --resume # finish a stopped run (keeps the answers already judged)
 uv run python -m app.evaluate report         # summary table + 4 charts for the slides (~10 s, no model; eval group)
+uv run python -m app.pairs                    # Phase 6: training pairs -> eval/finetune/pairs.jsonl (~11 min, Ollama)
+uv run python -m app.pairs --resume --stop-after 9   # go on after a stop; stop cleanly after 9 min
+uv run python -m app.pairs --filter           # then: drop vague questions + lowest reranker scores (~1 min)
 uv run pytest
 npm --prefix frontend install                 # Phase 4: Folio web app (Node.js >= 22.12)
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
@@ -99,7 +102,8 @@ silently swap the CUDA build for the CPU one.
   (the student's), `synthetic_review.yaml` (drafts by `app.synth`, reviewed),
   `testset.jsonl` (built by `app.testset`), `ragas_handcheck.yaml` (the RAGAS
   scores corrected by hand); `results/`: summaries, per-question rows and
-  `charts/` (committed). `finetune/`: Phase 6
+  `charts/` (committed). `finetune/`: Phase 6 training pairs (`pairs.jsonl`,
+  one line per training chunk, and `pairs_summary.md` with the review sample)
 - Phase 5 code in `backend/app/`: `testset` (question format, checks, build),
   `synth` (drafts by the local LLM), `metrics` (relevance rule, Recall@k,
   MRR, nDCG; refusal and citation counts, the open-point rules simulated),
@@ -108,6 +112,8 @@ silently swap the CUDA build for the CPU one.
   `report` (summary table and the 4 charts, from the stored results;
   matplotlib, eval group only);
   results in `eval/results/` (committed)
+- Phase 6 code in `backend/app/`: `pairs` (training pairs written by the local
+  LLM from the training documents; split and filters as settings finetune_*)
 
 ## Decisions log
 - PyTorch from the cu130 index (torch 2.14.1). cu128 builds stop at torch 2.11;
@@ -709,34 +715,83 @@ silently swap the CUDA build for the CPU one.
   limitations (sparse: synthetic 0.897, assisted 0.800, candidates 0.750;
   dense 1.000 for every origin).
 
+- Phase 6 plan (approved 2026-12-11, the five recommended choices):
+  split by document family: train = wb-procurement-regs-en/fr +
+  anssi-hygiene-en/fr; test = setting finetune_test_docs
+  (anssi-ransomware-fr, itcilo-conduct-en, ilo-harassment-policy-en,
+  wb-anticorruption-en, wb-anticorruption-guide-fr). Training chunks with
+  dense cosine >= 0.75 to a test chunk are dropped (finetune_overlap_max).
+  The 21 Phase 5 questions on training documents: their pages are kept out
+  of training, and they give a second "seen documents" result. Test = the
+  32 answerable Phase 5 questions on test documents (no extra test
+  questions). Training: plain PyTorch loop, partial fine-tuning (token
+  embeddings + lower layers frozen; how many decided by a VRAM
+  measurement), in-batch negatives + one hard negative mined with the base
+  model, bf16, 1-3 epochs chosen on the dev set. sentence-transformers
+  becomes a direct dependency (load/save the model only); NO datasets,
+  accelerate or peft. Index kb_ft = fine-tuned dense + base sparse.
+  Evaluation run once at the end: base vs fine-tuned, dense (main) /
+  hybrid / + rerank, user's groups and whole corpus, MRR, R@1/5/10,
+  nDCG@10, per-question rank changes, by cross-lingual and by origin.
+- Step 6.1 training pairs (2026-12-11, `app.pairs`): qwen3:8b
+  (temperature 0, JSON schema; `synth.ask_json` got an optional
+  num_predict) writes one English and one French question per kept chunk
+  (prompt modelled on app.synth's answerable prompt; no example from the
+  test set). Chunks: 668 train -> 27 overlap, 80 listed by a test question
+  (a page holds several chunks and questions also list the other-language
+  pages: more than the 21 questions suggested), 16 unusable (< 300
+  characters or tables of contents) -> 545 kept, 54 of them dev (10%, by
+  chunk, seed 2026). 1,090 questions -> 1,033 pairs (train 930 = 486 same
+  language + 444 cross-lingual; dev 103). Not used: 48 wrong language
+  (French written in the English slot for French chunks: 34 procurement
+  fr, 14 ANSSI hygiene fr), 5 repeats, 4 "according to the passage/text".
+  Kept but vague: 51 (5%) say "this guide", "according to the guideline",
+  "selon le document". qwen3 mostly writes the same question in both
+  languages rather than two facts. About 1.2 s per chunk: 11 min in 2
+  foreground parts (--stop-after 9, then --resume). pairs.jsonl: one line
+  per chunk, the passage exactly as embedded (with header) + text_start,
+  1.05 MB. Review sample: 30 pairs (seed 2026) at the end of
+  pairs_summary.md.
+- Step 6.1 cleanups (student, 2026-12-12, after reading the sample; no
+  regeneration; `uv run python -m app.pairs --filter`): (1) the 51
+  questions that name their source vaguely ("selon le document", "this
+  regulation", "according to the guideline": regex VAGUE_SOURCE, now also
+  a check at generation); (2) consistency filter: the base reranker scores
+  every remaining pair (header + passage, as the app reads it); per kind
+  the threshold = score of the lowest 10% of the TRAINING pairs
+  (`pairs_rerank_drop_share`), applied to train and dev. Per kind because
+  no gap exists and the reranker underrates right cross-lingual pairs:
+  train medians 0.989 same language vs 0.628 cross-lingual; one global
+  bottom 10% (0.119) would have dropped 88 cross-lingual pairs and 1 same
+  language one, and kept the bad same-language ones (a table-of-contents
+  chunk at 0.186). Thresholds 0.8093 (same) and 0.0208 (cross). Dropped:
+  96 (train 46 + 42, dev 6 + 2). Left: 886 pairs (train 803 = 418 same +
+  385 cross; dev 83 = 41 + 42), 491 + 54 chunks. Sample: #2 and #27
+  caught by (1), #5 by (2) (0.0119), #21 NOT caught (0.468, a figure
+  chunk). The cross-lingual bottom mixes bad pairs ("demande de
+  propositions" for an RFB passage) with right ones the reranker misjudges
+  ("benefits of a lease" for the crédit-bail passage, 0.0009). Found
+  after the filter, NOT fixed (reported to the student): qwen3 translates
+  "Borrower" as "Prêteur" (lender, the opposite role) in 67 of the 68
+  questions that say "Prêteur"; 60 are still used (train 52, dev 8).
+
 ## Reminders
-- HANDOFF (2026-12-11, for a new session). Phase 5 (evaluation) DONE:
-  steps 5.1 to 5.5 committed. The report is docs/evaluation.md (the
-  "Summary" section first: summary table, 8 findings, the 4 charts, what
-  it means for the app, how to reproduce; then each step in detail).
-  Charts for the slides: eval/results/charts/{retrieval,refusals,latency,
-  ragas}.png, redrawn by `uv run python -m app.evaluate report` (~10 s, no
-  model). Test set: eval/testset.jsonl, 77 single-turn questions (53
-  answerable, 14 cross-lingual; 24 unanswerable: 16 no-access, 8
-  not-in-corpus), rebuilt with `app.testset build` after any YAML edit.
-  After a new RAGAS run, redo the hand check (eval/ragas_handcheck.yaml),
-  or the report stops.
-  NEXT: Phase 6 (fine-tune the dense part of bge-m3). Plan PROPOSED on
-  2026-12-11, NOT approved: do not start Phase 6 before the student
-  approves it. Measured for the plan: split by document family (a
-  document and its translation stay together): train = procurement
-  regulations EN+FR + ANSSI hygiene EN+FR (668 chunks), test = ANSSI
-  ransomware, ITCILO conduct, ILO harassment policy, World Bank
-  anti-corruption EN+FR (121 chunks). 32 answerable Phase 5 questions
-  are entirely on test documents (none mixed), 21 on train documents.
-  11 train chunks have dense cosine >= 0.80 to a test chunk (10 from the
-  procurement regulations' fraud and corruption parts, which restate the
-  anti-corruption guidelines; 1 ANSSI hygiene chunk on updates, close to
-  the ransomware guide), 27 at >= 0.75: to drop from training. Base dense on the 32: MRR 0.891 / R@1 0.812 / R@5 1.000 with
-  the user's groups, 0.864 / 0.781 / 0.969 over the whole corpus (so
-  compare with MRR, R@1, nDCG@10). sentence-transformers 6.3, datasets,
-  accelerate and peft are installed (pulled in by FlagEmbedding) but are
-  not direct dependencies.
+- HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
+  report = docs/evaluation.md, charts in eval/results/charts/, redrawn by
+  `uv run python -m app.evaluate report`; after a new RAGAS run, redo the
+  hand check in eval/ragas_handcheck.yaml or the report stops).
+  Phase 6 plan APPROVED 2026-12-11 (decisions log "Phase 6 plan").
+  Step 6.1 (training pairs) APPROVED 2026-12-12 with two cleanups and
+  committed (decisions log "Step 6.1" and "Step 6.1 cleanups"): 886
+  pairs. Step 6.2 (memory measurement, then training; settings chosen on
+  the dev set) IN PROGRESS. The final test evaluation (6.4) waits for the
+  student.
+  Measured for the evaluation (6.4): 32 answerable Phase 5 questions are
+  entirely on test documents (none mixed), 21 on training documents. Base
+  dense on the 32: MRR 0.891 / R@1 0.812 / R@5 1.000 with the user's
+  groups, 0.864 / 0.781 / 0.969 over the whole corpus: compare with MRR,
+  R@1 and nDCG@10. sentence-transformers 6.3 is installed (pulled in by
+  FlagEmbedding).
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
