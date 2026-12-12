@@ -1,8 +1,8 @@
 # Fine-tuning the dense embedder (Phase 6)
 
-Status: done (2026-12-12). This page is the Phase 6 report: the summary
-first, then each step (training pairs, training, index, final test) and
-the limitations.
+Status: done and approved (2026-12-12). Decision: the app keeps the base
+bge-m3. This page is the Phase 6 report: the summary first, then each step
+(training pairs, training, index, final test) and the limitations.
 
 ## Summary
 
@@ -10,40 +10,60 @@ The dense part of bge-m3 was fine-tuned on 803 question -> passage pairs
 written by qwen3:8b from the procurement regulations and the ANSSI hygiene
 guide, then tested once on the Phase 5 questions.
 
-| Questions (dense search) | Scope | MRR base -> fine-tuned | R@1 | R@5 | nDCG@10 |
+**Result in three lines:**
+
+- **New questions about the training documents: a gain** (dev MRR 0.638 ->
+  0.702; the dev set also chose the epoch, so this number is optimistic).
+- **Questions about unseen documents: no gain** (held-out MRR 0.891 ->
+  0.893), because the base model is already at the ceiling there.
+- **No overfitting to the training documents**: dense search loses nothing
+  on unseen documents, and questions about them are not pulled towards the
+  training documents.
+
+| Questions (dense search) | Searched in | MRR base -> fine-tuned | R@1 | R@5 | nDCG@10 |
 |---|---|---|---|---|---|
-| dev (82, LLM-written, training documents) | 545 training passages | 0.638 -> **0.702** | 0.524 -> 0.549 | 0.780 -> 0.878 | - |
-| held-out (32, test documents) | user's groups | 0.891 -> 0.893 | 0.812 -> 0.812 | 1.000 -> 1.000 | 0.708 -> 0.710 |
+| **dev**: 82 new questions about the training documents, LLM-written | 545 training passages | 0.638 -> **0.702** | 0.524 -> 0.549 | 0.780 -> 0.878 | - |
+| **held-out**: 32 Phase 5 questions about unseen documents | user's groups | 0.891 -> 0.893 | 0.812 -> 0.812 | 1.000 -> 1.000 | 0.708 -> 0.710 |
 | held-out (32) | whole corpus | 0.864 -> 0.867 | 0.781 -> 0.781 | 0.969 -> 1.000 | 0.683 -> 0.680 |
-| seen (21, training documents, test pages kept out) | user's groups | 0.905 -> 0.888 | 0.810 -> 0.810 | 1.000 -> 0.952 | 0.693 -> 0.638 |
+| **seen**: 21 Phase 5 questions about the training documents (their pages kept out of training) | user's groups | 0.905 -> 0.888 | 0.810 -> 0.810 | 1.000 -> 0.952 | 0.693 -> 0.638 |
 
-What the final test shows:
+The dev row and the others are not on the same scale: dev counts only the
+chunk the question was written from, the Phase 5 questions accept any chunk
+of the expected page.
 
-1. **The dev gain does not transfer.** Fine-tuning raised the dev MRR by
-   0.064, but on the 32 held-out test questions dense search is unchanged
-   (MRR +0.002: 3 questions ranked better, 3 worse, 26 the same; one
-   question is 0.016 of MRR here). On the 21 questions about the training
-   documents it is slightly worse (one question falls from rank 2 to 7).
-2. **With the reranker, nothing changes.** Dense + rerank and hybrid +
-   rerank (the app) give the same MRR with both models (0.924 held-out,
-   0.944 seen): the answer is among the 30 candidates either way, and the
-   reranker puts the same passages first.
-3. **No pull towards the training documents.** Over the whole corpus, the
-   held-out questions get fewer chunks of the training documents in their
-   top 5 with the fine-tuned model (0.56 vs 0.84 on average, dense): it did
-   not learn to prefer the documents it saw.
-4. **Why.** The base model is already at the ceiling of this test set
-   (Recall@5 1.000 with the user's groups), so only the order can improve,
-   by one or two ranks. The dev questions come from the same LLM, the same
-   prompt and the same documents as the training pairs: they measure how
-   well the model learned that style, not how it serves people's questions
-   on new documents. Test documents are other subjects (harassment,
-   ransomware, a code of conduct, anti-corruption).
-5. **Recommendation for the app (the student decides in Phase 7):**
-   nothing in the test favours the fine-tuned model, so keep the base
-   bge-m3; it also avoids a second 2.3 GB model and the re-indexing that a
-   retrained model needs. The fine-tuned model and the `kb_ft` index stay
-   as the Phase 6 experiment.
+1. **Gain on new questions about the training documents (dev).** The 82
+   questions and their 54 chunks were never trained on. MRR +0.064, the
+   answer in the top 5 for 88% of the questions instead of 78%; 32 questions
+   ranked better, 8 worse. *The dev set also chose the learning rate and the
+   epoch*, the best of 6 settings, so 0.702 is an optimistic number. The
+   gain itself does not come from that choice: all 6 settings beat the base
+   model, by 0.030 to 0.064 (0.048 on average). These questions come from
+   the same LLM and the same prompt as the training pairs. The 21 "seen"
+   Phase 5 questions, on the same documents but written another way, do not
+   show the gain: the base model already ranks the answer 1st (17) or 2nd
+   (4) there, so they could hardly show one.
+2. **No gain on unseen documents (held-out): the base model is at the
+   ceiling.** It already finds the answer in the top 5 for all 32
+   questions, first for 26 of them, 2nd or 3rd for the other 6. Only those
+   6 could improve: 3 did, 2 got worse, 1 did not move, and one question
+   fell from 1st to 2nd. With the reranker (the app), both models give the
+   same MRR (0.924 held-out, 0.944 seen). So this test shows that
+   fine-tuning does not help *here*; it cannot show what it would do on
+   harder questions or a larger corpus.
+3. **No overfitting to the training documents.** A model that had learned to
+   prefer them would lose on the unseen documents, and would return training
+   chunks for their questions. Neither happens in dense search: held-out
+   MRR does not drop, and over the whole corpus the held-out questions get
+   *fewer* training chunks in their top 5 (0.56 instead of 0.84 on
+   average). Two details against it, both small: one of the 21 seen
+   questions, syn-answer-21, falls from rank 2 to 7 behind training chunks
+   about the same kind of deadline, and hybrid search without the reranker
+   (not the app's mode) goes from 0.818 to 0.794 on the held-out questions
+   (step 6.4).
+4. **Decision (student, 2026-12-12): the app keeps the base bge-m3.** Nothing
+   in the test favours the fine-tuned model, and keeping the base avoids a
+   second 2.3 GB model and the re-indexing that a retrained model needs. The
+   fine-tuned model and the `kb_ft` index stay as the Phase 6 experiment.
 
 ## Plan (approved 2026-12-11)
 
@@ -274,7 +294,7 @@ l'intention d'attribuer le contrat ?", answer on an English page): the
 fine-tuned model fills ranks 2-5 with French complaint-deadline chunks of
 the regulations, the chunks of many near-identical training questions
 ("Combien de jours ouvrables l'Emprunteur a-t-il pour répondre à une
-plainte..."). That is what memorising the training pairs looks like: a
+plainte..."). It is the one local sign of memorised pairs in the test: a
 question in the training style is pulled to the training chunks.
 
 **By kind (dense, held-out, MRR base -> fine-tuned).** Same language (20):
@@ -289,10 +309,10 @@ unchanged (1.094, 0.562).
 
 ## Limitations
 
-- **Small test, at its ceiling.** 32 held-out questions; dense search
-  already finds every answer in the top 5 with the user's groups, so only
-  one or two ranks per question can move. A gain smaller than about 0.03
-  MRR cannot be told from noise here.
+- **Small test, at its ceiling.** 32 held-out questions; with the user's
+  groups the base model puts the answer first for 26 and 2nd or 3rd for the
+  other 6, so only one or two ranks of 6 questions can be won. A gain
+  smaller than about 0.03 MRR cannot be told from noise here.
 - **Dev set and training pairs share their author.** Both were written by
   qwen3:8b with one prompt, from the same documents: the dev set rewards
   the training style (it also carried the "Prêteur" error until the

@@ -883,7 +883,31 @@ silently swap the CUDA build for the CPU one.
   top 5 (corpus, dense) 0.844 -> 0.562 (no pull towards trained docs).
   Reading: the dev gain (+0.064, LLM-written, same style and documents)
   does not transfer; base already at the test ceiling (R@5 1.000).
-  Recommendation (student decides, Phase 7): keep base bge-m3 in the app.
+- Phase 6 closed (student, 2026-12-12): the app keeps the base bge-m3, no
+  config change. How the result is presented (docs/finetune.md "Result in
+  three lines", reuse it in the README and the slides): gain on NEW
+  questions about the training documents (dev 0.638 -> 0.702; dev also
+  chose the epoch, so optimistic; all 6 settings beat the base, +0.030 to
+  +0.064), no gain on UNSEEN documents because the base is at the ceiling
+  (held-out: answer 1st for 26 of 32, 2nd or 3rd for the other 6), no
+  overfitting to the training documents. Say with it: the 21 seen Phase 5
+  questions do not show the dev gain (base already 1st for 17, 2nd for 4).
+- Phase 7 checks (2026-12-12, before the plan; scratch scripts, not in the
+  repo). Docker Desktop: the RTX 5060 is visible in a container (--gpus
+  all); host.docker.internal:11434 reaches the native Ollama although it
+  listens on 127.0.0.1; SQLite on a Windows bind mount: 200 commits from 4
+  threads, 0 errors, 11.9 ms per commit (3.5 inside the container). WSL VM
+  limit 12 GB (.wslconfig), shared with the other stacks. Every locked
+  package of the app + cpu group has a Linux wheel for x86_64 AND aarch64
+  (ARM servers). Ports 8080-8082 taken, 8090 free. qwen3:8b on the CPU only
+  (num_gpu 0, Ryzen 7 5700X, a real 1,771-token prompt): reading 39 tokens/s
+  = 46 s (4 threads: 28 tokens/s = 64 s), writing 6 tokens/s. So on a CPU
+  server the LLM's prompt reading is as slow as the reranker (50 s).
+- Highlight (extra (c)) feasibility, 2026-12-12: each sentence of a chunk,
+  reduced to letters and digits, searched in the page's words in order:
+  535 of 535 PDF chunks fully located on their own pages, 0 of 492 on the
+  pages 3 further (control), median 3 ms; one page rendered and looked
+  right. The API sources have no chunk_id yet: it would be added.
 
 ## Reminders
 - HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
@@ -904,13 +928,17 @@ silently swap the CUDA build for the CPU one.
   `app.ingest --collection kb_ft --dense-model models/bge-m3-ft --force`).
   Steps 6.3 (index kb_ft) and 6.4 (final test, run ONCE: do not re-run it
   to tune anything) DONE and committed (decisions log "Step 6.3", "Step
-  6.4"; report docs/finetune.md): fine-tuning gives no measurable gain on
-  the held-out test (dense MRR 0.891 -> 0.893; with the reranker
-  identical). Phase 6 is DONE pending the student's review of
-  docs/finetune.md.
-  NEXT (student decides): Phase 6 approval; Phase 7 (Linux CPU server,
-  final demo check, recording). Open decision: keep the base bge-m3 in
-  the app (recommended: the test shows no gain).
+  6.4"; report docs/finetune.md).
+  PHASE 6 APPROVED 2026-12-12: the app keeps the base bge-m3 (decisions
+  log "Phase 6 closed").
+  NEXT: Phase 7. The plan was given to the student on 2026-12-12 and WAITS
+  FOR APPROVAL; nothing of it is built yet. Asked by the student: compose
+  (backend with a GPU profile, frontend behind nginx, Ollama on the host or
+  in a container by profile, CPU-only notes), README, docs/ pages per
+  component for the presentation, the final demo checklist (items below +
+  clearing the audit log before recording), and extra (c), the highlighted
+  passage, only after the rest and after a separate approval. Facts already
+  measured for it: decisions log "Phase 7 checks".
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: postponed to Phase 7, only if time allows (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
