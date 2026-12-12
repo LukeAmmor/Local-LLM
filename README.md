@@ -29,3 +29,14 @@ npm --prefix frontend install
 npm --prefix frontend run dev  # http://127.0.0.1:5173 (forwards /api to the API on port 8100)
 npm --prefix frontend test
 ```
+
+## Everything in Docker
+
+With Ollama running on this machine and `.env` filled in:
+
+```powershell
+docker compose --profile gpu up -d --build    # without an NVIDIA GPU: --profile cpu
+docker compose ps                             # wait for "healthy", then open http://127.0.0.1:8090
+```
+
+Linux server, CPU-only notes, Ollama in a container: [docs/deployment.md](docs/deployment.md).

@@ -7,9 +7,10 @@
  * the tab closes, and other tabs do not see it. The tokens also expire on
  * the server (RAG_JWT_EXPIRE_MINUTES).
  *
- * Demo mode: VITE_DEMO_USERS (frontend/.env.development, read by `npm run dev`
- * only) lists the demo usernames. The login page then offers to sign them
- * all in with the shared demo password (typed once, then forgotten).
+ * Demo mode: VITE_DEMO_USERS lists the demo usernames (`npm run dev` reads it
+ * from frontend/.env.development, the Docker image from a build argument). The
+ * login page then offers to sign them all in with the shared demo password
+ * (typed once, then forgotten).
  */
 import type { Profile } from "./types";
 

@@ -2,7 +2,7 @@
  * The sign-in page: on the left a "ledger paper" panel that says what Folio
  * is, on the right the sign-in form.
  *
- * Demo mode (VITE_DEMO_USERS set, `npm run dev` only): a second form signs
+ * Demo mode (VITE_DEMO_USERS set, see lib/session.ts): a second form signs
  * in every demo account with the shared demo password, typed once. The
  * password is sent to the normal login endpoint, once per account, and then
  * forgotten; only the tokens are kept (lib/session.ts). If one account fails,

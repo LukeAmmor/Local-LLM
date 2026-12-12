@@ -241,6 +241,18 @@ def test_app_refuses_to_start_without_a_long_secret(tmp_path):
         create_app(Settings(_env_file=None, data_dir=tmp_path, jwt_secret="short"))
 
 
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_disabled_reranker_is_not_loaded_at_startup(tmp_path, monkeypatch, enabled):
+    """The CPU profile of docker-compose.yml switches the reranker off: its 2 GB must stay on the disk."""
+    loaded = []
+    monkeypatch.setattr("app.api.RagPipeline", lambda settings, load_reranker: loaded.append(load_reranker))
+    monkeypatch.setattr("app.api.preload_llm", lambda settings: None)
+    settings = Settings(_env_file=None, data_dir=tmp_path, jwt_secret=SECRET, rerank_enabled=enabled)
+    with TestClient(create_app(settings)):  # `with` runs the startup code
+        pass
+    assert loaded == [enabled]
+
+
 # --- Access control: chunks, documents, page images ---
 
 def test_hr_user_never_gets_procurement_chunks(client, prompts):

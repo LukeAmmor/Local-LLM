@@ -70,6 +70,8 @@ npm --prefix frontend install                 # Phase 4: Folio web app (Node.js 
 npm --prefix frontend run dev                 # http://127.0.0.1:5173, forwards /api to 127.0.0.1:8100
 npm --prefix frontend test                    # vitest (SSE reader, answer parser, formatters)
 npm --prefix frontend run build               # type-check (tsc -b) + production build to frontend/dist/
+docker compose --profile gpu up -d --build    # Phase 7: everything in Docker -> http://127.0.0.1:8090 (stop the native API first)
+docker compose --profile gpu down             # stop it (volumes kept); --profile cpu = backend without a GPU
 ```
 The ingestion registry is keyed on the file hash + settings, not on our code:
 after a code change in parsing, cleaning or chunking, re-index with `--force`.
@@ -101,6 +103,9 @@ silently swap the CUDA build for the CPU one.
   `src/index.css`, the theme); `src/pages/`: login, chat, admin; `src/App.tsx`
   holds the accounts, the current page and the chats
 - `scripts/`: one-off environment and measurement scripts
+- Docker (Phase 7, docs/deployment.md): `docker-compose.yml` (profiles gpu, cpu,
+  ollama), `backend/Dockerfile` (context = the root, `.dockerignore` lets in only
+  the code and the lock file), `frontend/Dockerfile` + `frontend/nginx.conf`
 - `data/manifest.yaml`: list of documents; `data/raw/`: downloaded files (gitignored)
 - `eval/`: the Phase 5 test set. `README.md` (how to write and review
   questions), `candidates.yaml` (found in Phases 2-4), `handwritten.yaml`
@@ -908,6 +913,27 @@ silently swap the CUDA build for the CPU one.
   535 of 535 PDF chunks fully located on their own pages, 0 of 492 on the
   pages 3 further (control), median 3 ms; one page rendered and looked
   right. The API sources have no chunk_id yet: it would be added.
+- Step 7.1 Docker (2026-12-12; docs/deployment.md has the numbers and what
+  was not tested). Services backend-gpu / backend-cpu (a Compose profile
+  cannot change a service) share one YAML block and, on purpose, one
+  `container_name`: Docker refuses to start the second one (two backends
+  would share SQLite, and nginx would alternate between them). `.env` is the
+  env_file; `environment` wins for the URLs, API host and, for cpu, devices +
+  dense search without reranker. ./data is bind-mounted (same app.db as the
+  native app), models in the volume hf_models (downloaded at the first
+  start), backend port not published, only nginx on 127.0.0.1:8090. nginx:
+  proxy_buffering off (SSE), read timeout 15 min, backend name resolved at
+  each request (`resolver 127.0.0.11` + variable), so nginx starts without
+  the backend and survives its replacement. Not root (HOST_UID/HOST_GID).
+  Measured: gpu 11 questions median 3.1 s (native 3.0), 7.7 of 8.15 GB;
+  restart 21 s; images 10 GB (gpu), 2.4 GB (cpu), 0.1 GB (web). NOT tested:
+  profile ollama (the student needs the other Docker stacks), a real Linux
+  server, ARM.
+- `app.api` passes `load_reranker=settings.rerank_enabled` to RagPipeline:
+  with the reranker off it was still loaded (2 GB) (test added).
+- Found with Compose: a comment after an EMPTY value in .env becomes the
+  value (`RAG_SEED_PASSWORD=   # password of...` gave a public demo
+  password). .env.example has no comment on the two secret lines any more.
 
 ## Reminders
 - HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
@@ -931,16 +957,36 @@ silently swap the CUDA build for the CPU one.
   6.4"; report docs/finetune.md).
   PHASE 6 APPROVED 2026-12-12: the app keeps the base bge-m3 (decisions
   log "Phase 6 closed").
-  NEXT: Phase 7. The plan was given to the student on 2026-12-12 and WAITS
-  FOR APPROVAL; nothing of it is built yet. Asked by the student: compose
-  (backend with a GPU profile, frontend behind nginx, Ollama on the host or
-  in a container by profile, CPU-only notes), README, docs/ pages per
-  component for the presentation, the final demo checklist (items below +
-  clearing the audit log before recording), and extra (c), the highlighted
-  passage, only after the rest and after a separate approval. Facts already
-  measured for it: decisions log "Phase 7 checks".
+  PHASE 7 plan APPROVED 2026-12-12, in the student's order: 7.1 Docker ->
+  7.4 demo preparation -> 7.5 highlighted passage (extra (c), APPROVED) ->
+  the student records the video -> 7.2 docs/ pages -> 7.3 README. Stop after
+  each step for review; one commit AND push per approved step; keep this
+  handoff updated.
+  - 7.1 DONE: approved, committed and pushed 2026-12-12 (decisions log "Step
+    7.1", docs/deployment.md). data/app.db was restored after the tests: no
+    test row is left in the audit log.
+  - 7.4 is NEXT, NOT started (the student stopped here on 2026-12-12; start
+    it when they ask): screenshots 7, 8, 9, 15 + the eight follow-ups + the
+    "collusive practice" question (list below); try values of
+    RAG_CHAT_MEMORY_TOKENS with RAG_SUMMARY_NUM_PREDICT so that the first
+    chat locks on camera and the continued one has room (the student's .env
+    has 600 now); `scripts/reset_demo.py` (approved): back up data/app.db,
+    then empty audit_log, chats and chat_turns, keep users and the document
+    registry, run by the student just before recording; VRAM with OBS
+    recording. Film the native stack (all measurements were made on it) +
+    one short shot of docker compose.
+  - 7.5: chunk_id in the API sources, the page endpoint draws the passage
+    (word positions, see "Highlight feasibility"), small UI change, tests;
+    DOCX unchanged; retake screenshot 15. Must be done before recording.
+  - 7.2: nine one-page files in docs/ (what, why, how, measured numbers,
+    likely jury questions): overview, ingestion + chunking, embeddings +
+    Qdrant, search + reranking, generation + citations, access control +
+    audit, chats + memory, API + web app, deployment (docs/deployment.md
+    exists: add the jury questions).
+  - 7.3: README (what it is, Mermaid architecture, install and run, access
+    control, evaluation table, fine-tuning result, limitations, future work).
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
-  the page image: postponed to Phase 7, only if time allows (not started).
+  the page image: step 7.5, approved 2026-12-12 (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
   (items 1-6 and 10-14 fine; its findings were fixed, see the decisions log).
   Still to check BEFORE RECORDING (end of Phase 7), with the final demo check:

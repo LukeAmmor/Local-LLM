@@ -84,7 +84,7 @@ describe("streamAnswer", () => {
     const error = await streamAnswer("q", null, "T", () => {}, new AbortController().signal).catch((e) => e);
     expect(error).toBeInstanceOf(NetworkError);
     expect(describeError(error)).toBe(
-      "The web server cannot be reached. Check that npm run dev is still running, then try again.",
+      "The web server cannot be reached. Check that it is running (npm run dev, or docker compose), then try again.",
     );
     // Any other TypeError is a bug of ours: it keeps its own message.
     expect(describeError(new TypeError("Cannot read properties of undefined"))).toBe(

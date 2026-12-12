@@ -591,9 +591,10 @@ def create_app(settings: Settings, pipeline: RagPipeline | None = None) -> FastA
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if app.state.pipeline is None:
-            log.info("Loading the models: embedder on %s, reranker on %s...",
-                     settings.embed_device, settings.rerank_device)
-            app.state.pipeline = RagPipeline(settings)
+            log.info("Loading the models: embedder on %s, reranker %s...", settings.embed_device,
+                     f"on {settings.rerank_device}" if settings.rerank_enabled else "off")
+            # Reranking off (a server without GPU): do not load 2 GB of weights for nothing.
+            app.state.pipeline = RagPipeline(settings, load_reranker=settings.rerank_enabled)
             preload_llm(settings)
         yield
 

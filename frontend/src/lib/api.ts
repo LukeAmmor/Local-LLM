@@ -1,9 +1,9 @@
 /**
- * Calls to the Folio backend (FastAPI, under /api; Vite forwards them).
+ * Calls to the Folio backend (FastAPI, under /api; Vite or nginx forwards them).
  *
  * Every call except login sends the user's token in the Authorization
  * header. An error answer becomes an ApiError that carries the HTTP status;
- * no answer at all (fetch() itself failed: the Vite web server is stopped,
+ * no answer at all (fetch() itself failed: the web server is stopped,
  * or the network is down) becomes a NetworkError.
  * A 401 (token expired, or user deleted) is also reported to the listener
  * that App.tsx registers, which signs out the account of that token: one
@@ -21,10 +21,10 @@ export class ApiError extends Error {
   }
 }
 
-/** fetch() itself failed: no HTTP answer at all. Through Vite, a stopped backend still answers (HTTP 500). */
+/** fetch() itself failed: no HTTP answer at all. With a stopped backend the web server still answers (HTTP 500 from Vite, 502 from nginx). */
 export class NetworkError extends Error {
   constructor() {
-    super("The web server cannot be reached. Check that npm run dev is still running, then try again.");
+    super("The web server cannot be reached. Check that it is running (npm run dev, or docker compose), then try again.");
   }
 }
 

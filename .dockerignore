@@ -1,0 +1,11 @@
+# Build context of backend/Dockerfile: nothing, except what the image needs.
+# So .env (secrets), data/ (documents, users) and models/ can never be copied
+# into an image, and the 2 GB of weights are not sent to Docker at each build.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!backend/
+backend/*
+!backend/app/
+**/__pycache__

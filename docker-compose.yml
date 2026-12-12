@@ -1,6 +1,51 @@
-# Phase 0: only Qdrant. The backend, frontend and optional Ollama container
-# are added in Phase 7.
+# The whole system in containers. Instructions: docs/deployment.md
+#
+#   docker compose up -d qdrant             only the vector database (development: the API and
+#                                           the web app run outside Docker)
+#   docker compose --profile gpu up -d      Qdrant + backend with the NVIDIA GPU + web app
+#   docker compose --profile cpu up -d      Qdrant + backend without a GPU + web app
+#   add --profile ollama                    Ollama in a container too (default: Ollama on this machine)
+#
+# The web app: http://127.0.0.1:8090
+#
+# A Compose profile can only switch services on, not change one. "GPU or not"
+# is therefore two services, backend-gpu and backend-cpu, which share the
+# block below. Only one may run (same database, same network name): they have
+# the same container name, so Docker refuses to start the second one.
+# To change: docker compose --profile cpu down, then --profile gpu up -d.
 name: local-llm-rag
+
+# What both backends have in common.
+x-backend: &backend
+  container_name: local-llm-rag-backend
+  restart: unless-stopped
+  # Not root. On Linux, set HOST_UID and HOST_GID in .env if your user is not number 1000 (`id -u`).
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  # The settings (RAG_...) come from .env. Those that differ inside Docker are
+  # set in `environment`, which wins over .env.
+  env_file: .env
+  volumes:
+    - ./data:/app/data          # documents, users, chats, audit log: the same files as outside Docker
+    - hf_models:/models         # bge-m3 and the reranker, downloaded at the first start
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # the name exists in Docker Desktop, not on Linux
+  depends_on:
+    - qdrant
+  networks:
+    default:
+      aliases: [backend]        # the name used by nginx (frontend/nginx.conf), for both services
+  healthcheck:                  # "healthy" = the models are loaded, Qdrant and the LLM answer
+    test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8100/api/health')"]
+    interval: 30s
+    timeout: 10s
+    start_period: 15m           # the first start downloads the models
+    start_interval: 5s
+
+x-backend-environment: &backend-environment
+  RAG_API_HOST: 0.0.0.0         # reachable from the other containers; no port is published
+  RAG_API_PORT: 8100
+  RAG_QDRANT_URL: http://qdrant:6333
+  RAG_OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
 
 services:
   qdrant:
@@ -16,5 +61,64 @@ services:
       - qdrant_storage:/qdrant/storage
     restart: unless-stopped
 
+  backend-gpu:
+    <<: *backend
+    profiles: [gpu]
+    image: local-llm-rag-backend:gpu
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        TORCH_GROUP: cu130
+    gpus: all                   # Linux: needs the NVIDIA Container Toolkit
+    environment:
+      <<: *backend-environment
+
+  backend-cpu:
+    <<: *backend
+    profiles: [cpu]
+    image: local-llm-rag-backend:cpu
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        TORCH_GROUP: cpu
+    environment:
+      <<: *backend-environment
+      RAG_EMBED_DEVICE: cpu
+      RAG_INGEST_EMBED_DEVICE: cpu
+      # The reranker takes about 50 s per question on a CPU (docs/vram-budget.md).
+      # Without it, dense search alone is the best measured choice (docs/evaluation.md).
+      RAG_RERANK_ENABLED: "false"
+      RAG_RETRIEVAL_MODE: dense
+      RAG_LLM_TIMEOUT_S: 900    # the LLM reads the prompt in a minute or more
+
+  frontend:
+    profiles: [gpu, cpu]
+    image: local-llm-rag-frontend
+    build:
+      context: frontend
+      args:
+        VITE_DEMO_USERS: ${VITE_DEMO_USERS:-}
+    ports:
+      # Localhost only: there is no HTTPS here, and the login sends a password.
+      - "127.0.0.1:${FOLIO_PORT:-8090}:80"
+    restart: unless-stopped
+
+  # Optional: Ollama in a container, for a Linux server. CPU only as written.
+  # Set DOCKER_OLLAMA_URL=http://ollama:11434 in .env, and download the LLM once:
+  #   docker compose exec ollama ollama pull qwen3:8b
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.21
+    environment:
+      OLLAMA_FLASH_ATTENTION: 1         # the settings all our measurements were made with
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+
 volumes:
   qdrant_storage:
+  hf_models:
+  ollama_models:
