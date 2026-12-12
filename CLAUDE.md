@@ -42,6 +42,7 @@ uv run python -m app.ask "question" --groups hr                    # Phase 2: an
 uv run python -m app.ask "question" --groups hr --mode sparse --no-rerank --no-generate --verbose
 uv run python -m app.seed                     # Phase 3: demo users (needs RAG_SEED_PASSWORD in .env)
 uv run python -m app.api                      # Phase 3: API on 127.0.0.1:8100, docs at /docs (needs RAG_JWT_SECRET)
+uv run python scripts/reset_demo.py           # Phase 7.4: empty chats + audit log before recording (backup first, asks "yes")
 uv run python -m app.synth                    # Phase 5: draft test questions -> eval/synthetic_review.yaml (never overwrites)
 uv run python -m app.testset check            # check eval/candidates|handwritten|synthetic_review.yaml
 uv run python -m app.testset build            # write eval/testset.jsonl (approved drafts only)
@@ -934,6 +935,60 @@ silently swap the CUDA build for the CPU one.
 - Found with Compose: a comment after an EMPTY value in .env becomes the
   value (`RAG_SEED_PASSWORD=   # password of...` gave a public demo
   password). .env.example has no comment on the two secret lines any more.
+- Step 7.4 demo preparation (2026-12-12; real stack, on a copy of data/ in a
+  scratch folder through RAG_DATA_DIR: data/app.db untouched):
+  - `rerank_batch_size` 32 -> 8 (docs/vram-budget.md, lesson 7). With 32 the
+    reranker sometimes took 12.8 s instead of 0.7 s, always on the same
+    questions, until a restart: 12 of 54 questions in the order "procurement
+    asks, then hr asks the same question" (the access demo). Cause: PyTorch
+    asks for the batch memory after the LLM has filled the card, and Windows
+    puts that block in RAM (counter "GPU Process Memory, Shared Usage": 310 MB
+    instead of 78; nvidia-smi shows nothing). With 8: 0 of 54, rerank 0.38 s
+    (was 0.66), 564 MiB less reserved. Ranking on the 77 test questions: MRR
+    and Recall@5 unchanged, same 5 passages for 76 (hw-08: 5th and 6th swap);
+    the Phase 5 and 6 results were measured with 32. `measure_vram.py` now
+    uses the setting (it had a batch of 30 written in the code).
+  - Memory for the video: RAG_CHAT_MEMORY_TOKENS=600 and
+    RAG_SUMMARY_NUM_PREDICT=200 (in .env only, the defaults stay 2000 / 300).
+    The demo chat below locks after question 5 in 12 runs of 12 (at most 478
+    of 600 after question 4, 694 to 724 after question 5); the continued chat
+    starts at 168-183 (28-31%) and takes 4 questions. Another question list
+    can lock one question earlier or later: it depends on the answers' length.
+    Summary length: 100 cuts the text in 4 cases of 7, 150 and 200 never, 300
+    wrote one wrong line. Since prompt rule 4 the answers, so the summaries,
+    are shorter than on 2026-12-04 (832 characters then, 400 to 570 now).
+  - The same question does NOT always give the same answer in the app, even at
+    temperature 0: it depends on what was asked before (probably Ollama's
+    cached prompt start). Repeat a demo question several times before
+    trusting it; "je peut faire plainte pour une autre persone ?" gave "Je ne
+    sais pas" once and a wrong "Oui" once.
+  - Demo questions checked against the documents, 6 runs each. hr.officer,
+    first chat: "Dans quel délai dois-je déposer une plainte écrite pour
+    harcèlement sexuel ?", "Et à qui dois-je l'adresser ?", "Que fait HRD
+    quand il reçoit la plainte ?", "Et si je ne suis pas satisfait des mesures
+    proposées ?", "Peut-on régler le problème de façon informelle ?" (locks).
+    Continued chat: "Qui mène l'enquête ?", "Quel est le délai pour la déposer
+    ?", "Que se passe-t-il si la plainte est mensongère ?". Access: the first
+    question as procurement.officer and security.officer is refused 6 of 6,
+    also "Quelle est la procédure en cas de harcèlement sexuel au travail ?"
+    as procurement. Also fine: gifts (hr), rançon and administrator accounts
+    (security), méthodes de passation (procurement), collusive practice.
+  - NOT on camera (wrong at least once): "What is the standstill period after
+    a contract award decision?" (its last sentences contradict paragraphs 5.80
+    and 5.82 of the regulations, read from a flow chart; it was an example
+    card, replaced by "Can a company submit two bids for the same contract?",
+    right 8 of 8 as procurement and as admin, paragraph 3.18, p. 28), "Quelles sanctions risque
+    l'auteur ?" ("démission immédiate" for summary dismissal), "Et la décision
+    finale, qui la prend ?" (the World Bank's sanctions board, 1 of 6), "Que
+    se passe-t-il ensuite ?" (misses the HRD review), and 2 of the student's
+    follow-ups ("et apres les 6 mois ?", "pour une autre persone ?").
+  - Screens 7, 8, 9 and 15 checked at 1920x1080 and 1366x768: fine, no browser
+    error. "Collusive practice" answers from its card (3.0 s).
+  - `scripts/reset_demo.py`: shows the counts, asks for "yes", copies the
+    database with SQLite's backup function to data/app-backup-<date>.db
+    (gitignored), checks the copy, then empties chats, chat_turns and
+    audit_log in one transaction. Works while the API runs; the numbering
+    starts at 1 again. 3 tests.
 
 ## Reminders
 - HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
@@ -965,16 +1020,12 @@ silently swap the CUDA build for the CPU one.
   - 7.1 DONE: approved, committed and pushed 2026-12-12 (decisions log "Step
     7.1", docs/deployment.md). data/app.db was restored after the tests: no
     test row is left in the audit log.
-  - 7.4 is NEXT, NOT started (the student stopped here on 2026-12-12; start
-    it when they ask): screenshots 7, 8, 9, 15 + the eight follow-ups + the
-    "collusive practice" question (list below); try values of
-    RAG_CHAT_MEMORY_TOKENS with RAG_SUMMARY_NUM_PREDICT so that the first
-    chat locks on camera and the continued one has room (the student's .env
-    has 600 now); `scripts/reset_demo.py` (approved): back up data/app.db,
-    then empty audit_log, chats and chat_turns, keep users and the document
-    registry, run by the student just before recording; VRAM with OBS
-    recording. Film the native stack (all measurements were made on it) +
-    one short shot of docker compose.
+  - 7.4 DONE: approved, committed and pushed 2026-12-12 (decisions log "Step
+    7.4"). The student's .env has batch 8, memory 600, summary 200. The video is
+    recorded with the NVIDIA App (NVENC, 1080p, 30 FPS, Instant Replay off),
+    measured while recording: 558 MiB free, no paging (docs/vram-budget.md,
+    "With the screen recorder running"). Film the native stack (all
+    measurements were made on it) + one short shot of docker compose.
   - 7.5: chunk_id in the API sources, the page endpoint draws the passage
     (word positions, see "Highlight feasibility"), small UI change, tests;
     DOCX unchanged; retake screenshot 15. Must be done before recording.
@@ -989,24 +1040,17 @@ silently swap the CUDA build for the CPU one.
   the page image: step 7.5, approved 2026-12-12 (not started).
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04
   (items 1-6 and 10-14 fine; its findings were fixed, see the decisions log).
-  Still to check BEFORE RECORDING (end of Phase 7), with the final demo check:
-  7. "New chat with summary" clicked: spinner "Writing the summary...".
-  8. In the continued chat, a follow-up that leans on the summary ("Searched as" line).
-  9. A renamed chat and the delete dialog.
-  15. 1366x768: a chat with the panel open.
-  Also ask hr.officer's follow-ups of 2026-12-04 again in the UI (the eight
-  questions are in the decisions log, "Follow-up rewrite v2").
-  Example questions check: 6 of 7 answered on 2026-12-04; the 7th (public,
-  "collusive practice") failed only because the Vite dev server had stopped:
-  ask it once more.
-- Chat memory settings for the demo video: decide before recording. Measured
-  with RAG_CHAT_MEMORY_TOKENS=600: the first chat locked after 8 questions;
-  the continued chat started at 48% (an 832-character summary = 278
-  estimated tokens), so it would lock after about 2 questions. Lower
-  RAG_CHAT_MEMORY_TOKENS and RAG_SUMMARY_NUM_PREDICT together (no code change).
-- Before recording the demo (end of Phase 7): re-run the default VRAM
-  measurement with OBS open AND recording, and check there is no paging:
-  `uv run python scripts/measure_vram.py --embed-device cpu --rerank-device cuda --num-ctx 4096 --label obs-recording`
+  Items 7, 8, 9 and 15, the follow-ups and the 7th example question: done in
+  step 7.4 (retake 15 after step 7.5).
+- VRAM while recording: measured 2026-12-12 with the NVIDIA App (label
+  obs-recording). If the recorder or its settings change, measure again (API
+  stopped, recording on): `uv run python scripts/measure_vram.py --embed-device cpu --rerank-device cuda --num-ctx 4096 --label <name>`
+  Healthy: "prefill" near 3,000 tokens/s and "rrk30 s" under 1 s; about 300
+  tokens/s = paging. The script's "paging" flag compares runs of the SAME
+  label, so it says nothing for a single run.
+- Recording day, in this order: close the desktop apps; start Qdrant, the API
+  and the web app; ask one warm-up question; `scripts/reset_demo.py` (it
+  works while the API runs); reload the browser tab; record.
 - The Phase 2-4 test ideas are now in `eval/candidates.yaml` (6 questions):
   the cross-lingual harassment procedure asked with ALL groups (Phase 2:
   sparse alone missed the ILO policy, hybrid + rerank found it; for hr +

@@ -92,7 +92,12 @@ class Settings(BaseSettings):
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
     rerank_device: Device = "cuda"
     rerank_fp16: bool = True
-    rerank_batch_size: int = 32  # (question, passage) pairs scored at once
+    # (question, passage) pairs scored at once. 8, not all 30 candidates: a big
+    # batch needs more GPU memory after the LLM has filled the card, and Windows
+    # then puts it in normal RAM (12.8 s per question instead of 0.4 s; measured,
+    # docs/vram-budget.md, lesson 7). It is also faster, and 76 of the 77 test
+    # questions keep the same 5 passages as with 32 (same MRR and Recall@5).
+    rerank_batch_size: int = 8
     rerank_max_length: int = 1024  # max tokens for one (question, passage) pair
 
     # URLs use 127.0.0.1, not "localhost": on Windows, "localhost" tries IPv6
@@ -108,7 +113,9 @@ class Settings(BaseSettings):
     # for the model to load), 0 = unload at once.
     llm_keep_alive: str = "10m"
     llm_num_predict: int = 768  # maximum answer length in tokens
-    llm_temperature: float = 0.0  # 0 = always the most likely token: same answer every run (experiments)
+    # 0 = always the most likely token. Nearly the same answer every run: the
+    # wording still changes sometimes with the questions asked just before.
+    llm_temperature: float = 0.0
     llm_timeout_s: float = 300.0  # the first request also loads the model
 
     # --- Vector database ---
@@ -132,7 +139,8 @@ class Settings(BaseSettings):
     # 2,000 estimated tokens = 6,000 characters (about 10 turns); even at 2.0
     # characters per token that is 3,000 real tokens, under the rewrite call's
     # room (num_ctx 4096 - instructions - question - rewrite_num_predict).
-    # Lower it in .env (RAG_CHAT_MEMORY_TOKENS=600) to show the lock in a demo.
+    # Lower it in .env to show the lock in a demo: 600 locks the demo chat after
+    # 5 questions (with summary_num_predict 200: CLAUDE.md, "Step 7.4").
     chat_memory_tokens: int = 2000
     chat_chars_per_token: float = 3.0
     chat_title_max_chars: int = 60  # a new chat's title: its first question, cut at a word boundary

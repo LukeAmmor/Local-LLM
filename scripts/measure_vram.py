@@ -231,7 +231,7 @@ def run_once(s: Settings, embed_device: str, rerank_device: str, num_ctx: int,
     def load_reranker():
         model = FlagReranker(rerank_path, use_fp16=s.rerank_fp16 and rerank_device == "cuda",
                              devices=rerank_device)
-        model.compute_score(pairs, batch_size=N_CANDIDATES, max_length=s.rerank_max_length)
+        model.compute_score(pairs, batch_size=s.rerank_batch_size, max_length=s.rerank_max_length)
         return model
 
     reranker = step("reranker", load_reranker)
@@ -244,7 +244,7 @@ def run_once(s: Settings, embed_device: str, rerank_device: str, num_ctx: int,
         embedder.encode([QUESTION], return_dense=True, return_sparse=True)
         t["embed_query_s"] = time.perf_counter() - t0
         t0 = time.perf_counter()
-        reranker.compute_score(pairs, batch_size=N_CANDIDATES, max_length=s.rerank_max_length)
+        reranker.compute_score(pairs, batch_size=s.rerank_batch_size, max_length=s.rerank_max_length)
         t["rerank_s"] = time.perf_counter() - t0
         t0 = time.perf_counter()
         out = ollama_chat(ollama, s.llm_model, prompt_question, num_ctx, num_predict)
@@ -267,6 +267,7 @@ def run_once(s: Settings, embed_device: str, rerank_device: str, num_ctx: int,
         "embed_device": embed_device,
         "rerank_device": rerank_device,
         "num_ctx": num_ctx,
+        "rerank_batch_size": s.rerank_batch_size,  # not in the Phase 0 runs: they scored the 30 pairs at once
         "gpu_total_mib": gpu.total,
         "baseline_mib": by_name["baseline"]["gpu_used_mib"],
         "peak_mib": peak,

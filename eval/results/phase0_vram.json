@@ -1045,5 +1045,149 @@
         "gpu_peak_mib": 6048
       }
     ]
+  },
+  {
+    "label": "demo-no-recording",
+    "timestamp": "2026-12-12T20:44:55",
+    "llm_model": "qwen3:8b",
+    "embed_device": "cpu",
+    "rerank_device": "cuda",
+    "num_ctx": 4096,
+    "rerank_batch_size": 8,
+    "gpu_total_mib": 8151,
+    "baseline_mib": 436,
+    "peak_mib": 7048,
+    "gpu_full_warning": false,
+    "embedder_mib": 0,
+    "ingest_peak_mib": 0,
+    "reranker_mib": 1381,
+    "llm_mib": 5231,
+    "llm_size_mib": 5061,
+    "llm_on_gpu_pct": 100.0,
+    "llm_load_s": 2.45,
+    "prompt_tokens": 2489,
+    "prefill_tokens_per_s": 3039.0,
+    "output_tokens": 198,
+    "llm_tokens_per_s": 68.2,
+    "embed_query_s": 0.231,
+    "rerank_30_s": 0.436,
+    "llm_answer_s": 3.78,
+    "question_total_s": 4.44,
+    "steps": [
+      {
+        "step": "baseline",
+        "seconds": 1.2,
+        "gpu_used_mib": 436,
+        "gpu_peak_mib": 5669,
+        "torch_peak_mib": 0
+      },
+      {
+        "step": "embedder",
+        "seconds": 2.08,
+        "gpu_used_mib": 436,
+        "gpu_peak_mib": 436,
+        "torch_peak_mib": 0
+      },
+      {
+        "step": "ingest_batch",
+        "seconds": 23.11,
+        "gpu_used_mib": 436,
+        "gpu_peak_mib": 436,
+        "torch_peak_mib": 0
+      },
+      {
+        "step": "reranker",
+        "seconds": 4.34,
+        "gpu_used_mib": 1817,
+        "gpu_peak_mib": 1817,
+        "torch_peak_mib": 1200
+      },
+      {
+        "step": "llm",
+        "seconds": 6.23,
+        "gpu_used_mib": 7048,
+        "gpu_peak_mib": 7048,
+        "torch_peak_mib": 1115
+      },
+      {
+        "step": "full_question",
+        "seconds": 4.44,
+        "gpu_used_mib": 7048,
+        "gpu_peak_mib": 7048,
+        "torch_peak_mib": 1200
+      }
+    ]
+  },
+  {
+    "label": "obs-recording",
+    "timestamp": "2026-12-12T20:55:12",
+    "llm_model": "qwen3:8b",
+    "embed_device": "cpu",
+    "rerank_device": "cuda",
+    "num_ctx": 4096,
+    "rerank_batch_size": 8,
+    "gpu_total_mib": 8151,
+    "baseline_mib": 1090,
+    "peak_mib": 7593,
+    "gpu_full_warning": false,
+    "embedder_mib": -1,
+    "ingest_peak_mib": -1,
+    "reranker_mib": 1381,
+    "llm_mib": 5123,
+    "llm_size_mib": 5061,
+    "llm_on_gpu_pct": 100.0,
+    "llm_load_s": 2.19,
+    "prompt_tokens": 2489,
+    "prefill_tokens_per_s": 3012.8,
+    "output_tokens": 198,
+    "llm_tokens_per_s": 67.0,
+    "embed_query_s": 0.221,
+    "rerank_30_s": 0.437,
+    "llm_answer_s": 3.83,
+    "question_total_s": 4.49,
+    "steps": [
+      {
+        "step": "baseline",
+        "seconds": 1.0,
+        "gpu_used_mib": 1090,
+        "gpu_peak_mib": 1090,
+        "torch_peak_mib": 0
+      },
+      {
+        "step": "embedder",
+        "seconds": 2.06,
+        "gpu_used_mib": 1089,
+        "gpu_peak_mib": 1090,
+        "torch_peak_mib": 0
+      },
+      {
+        "step": "ingest_batch",
+        "seconds": 23.02,
+        "gpu_used_mib": 1089,
+        "gpu_peak_mib": 1089,
+        "torch_peak_mib": 0
+      },
+      {
+        "step": "reranker",
+        "seconds": 4.35,
+        "gpu_used_mib": 2470,
+        "gpu_peak_mib": 2470,
+        "torch_peak_mib": 1200
+      },
+      {
+        "step": "llm",
+        "seconds": 6.05,
+        "gpu_used_mib": 7593,
+        "gpu_peak_mib": 7593,
+        "torch_peak_mib": 1115
+      },
+      {
+        "step": "full_question",
+        "seconds": 4.49,
+        "gpu_used_mib": 7593,
+        "gpu_peak_mib": 7593,
+        "torch_peak_mib": 1200
+      }
+    ]
   }
 ]

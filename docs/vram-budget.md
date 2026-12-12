@@ -65,12 +65,83 @@ generation to about 25 tokens/s.
    It saves 270 MiB at 4k and 540 MiB at 8k, and generation is about 6% slower
    (66 versus 70 tokens/s). That is not enough to make 8k fit next to the
    reranker: the 4.6 GB of LLM weights dominate.
+7. **A model can be slow for some questions only (found on 2026-12-12).** The
+   reranker scored its 30 passages in one batch. Sometimes a question took
+   12.8 s in the reranker instead of 0.7 s, always the same questions, until
+   the API was restarted. See the next section.
+
+## The slow reranker: cause and fix (step 7.4)
+
+**Cause.** At startup the reranker scores one short pair, then the LLM loads
+and fills the card. The memory to score 30 long passages is only asked for
+later, by the first questions. For some orders of questions PyTorch reserved
+one more block (1,874 MiB instead of 1,666). There was no room left, so Windows
+placed it in normal RAM, and every later batch that used that block ran over
+the PCIe bus. The order "procurement asks, then HR asks the same question", our
+access-control demo, triggered it every time.
+
+**How it was found.** Same question, same 12.8 s at every repeat: not random
+paging. Windows' counter "GPU Process Memory, Shared Usage" showed 310 MB of
+the process in RAM, 78 MB on a healthy start. nvidia-smi showed nothing: it
+still reported about 600 MiB free.
+
+**Fix.** Smaller batches (`rerank_batch_size`). Each line is two fresh starts,
+18 questions each, in the order that triggers the problem:
+
+| Batch | PyTorch memory reserved | Slow questions (> 3 s) | Median rerank time |
+|---|---|---|---|
+| 32 (before) | 1,874 MiB | 8 of 36 | 0.65 s |
+| 16 | 1,464 MiB | 0 of 36 | 0.47 s |
+| **8 (now)** | **1,310 MiB** | **0 of 36** | **0.38 s** |
+| 4 | 1,182 MiB | 0 of 36 | 0.35 s |
+
+Smaller batches are also faster: passages are sorted by length, so a small
+batch has less padding, and FlagEmbedding runs its first batch twice (once to
+test that it fits).
+
+**Same ranking?** On the 77 test questions, batch 8 against batch 32: MRR 0.932
+and Recall@5 1.000 for both, the answer at the same rank for 53 of 53 questions,
+the same 5 passages for 76 of 77 (on hw-08 the 5th and 6th passages, 0.5897 and
+0.5895, swap). The results of docs/evaluation.md were measured with batch 32.
+
+**Room left**, `measure_vram.py`, desktop apps mostly closed, no recorder:
+
+| | GPU in use | Free | Prompt reading |
+|---|---|---|---|
+| Batch of 30 (as in Phase 0) | 7,536 MiB | 615 MiB | 3,049 tokens/s |
+| Batch 8 | 7,048 MiB | 1,103 MiB | 3,039 tokens/s |
+
+The first line started with 166 MiB more in use by the desktop, so about
+320 MiB of the difference comes from the batch size.
+
+With another program holding and using 300 MiB (a stand-in for a screen
+recorder), the slowest answer step stayed at 2.6 s with batch 8 and rose to
+3.6 s with batch 16: the reason for choosing 8.
+
+## With the screen recorder running
+
+The demo video is recorded with the NVIDIA App (NVENC, the GPU's own video
+encoder; 1080p, 30 FPS, Instant Replay off). Measured on 2026-12-12 while it
+recorded, with the app's configuration (embedder CPU, reranker GPU batch 8,
+context 4096):
+
+| | Desktop before our models | Peak | Free | Prompt reading | Writing | Rerank 30 | Whole question |
+|---|---|---|---|---|---|---|---|
+| No recording | 436 MiB | 7,048 MiB | 1,103 MiB | 3,039 tokens/s | 68.2 tokens/s | 0.44 s | 4.44 s |
+| **NVIDIA App recording** | **1,090 MiB** | **7,593 MiB** | **558 MiB** | **3,013 tokens/s** | **67.0 tokens/s** | **0.44 s** | **4.49 s** |
+
+Recording costs about 1% in speed and nothing is paged. The desktop used
+654 MiB more in that run (the recorder and any other open window together: the
+script reads the whole GPU). 558 MiB stay free, close to the limit of
+lesson 3, so no other GPU program should be opened while filming. In
+`eval/results/phase0_vram.json` the two runs have the labels
+`demo-no-recording` and `obs-recording`.
 
 ## Chosen configuration
 
 | Where | Embedder | Reranker | LLM |
 |---|---|---|---|
-| Questions (backend) | CPU | GPU, fp16 | qwen3:8b on GPU, context 4096 |
+| Questions (backend) | CPU | GPU, fp16, batch 8 | qwen3:8b on GPU, context 4096 |
 | Ingestion (CLI) | GPU, fp16 | not used | unloaded |
 
 - Ollama settings: `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0`.

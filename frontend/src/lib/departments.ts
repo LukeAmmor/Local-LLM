@@ -35,7 +35,7 @@ export const EXAMPLES: Record<string, string[]> = {
     "May staff members accept gifts from people outside the organisation?",
   ],
   procurement: [
-    "What is the standstill period after a contract award decision?",
+    "Can a company submit two bids for the same contract?",
     "Quelles sont les méthodes de passation des marchés autorisées ?",
   ],
   "it-security": [
