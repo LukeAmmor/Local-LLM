@@ -1,9 +1,11 @@
 # CLAUDE.md: project conventions
 
-Private local LLM knowledge assistant (RAG) with access control. Solo
-end-of-semester Deep Learning project, deadline end of December 2026, presented
-with a recorded demo video. The student must be able to explain every line, so
-simplicity beats cleverness.
+Private local LLM knowledge assistant (RAG) with access control.
+End-of-semester Deep Learning project of two students, Amine AMMOR and Rim
+AKRACHE (roles: README.md, "Roles and responsibilities"), deadline end of
+December 2026, presented with a recorded demo video. The students must be able
+to explain every line, so simplicity beats cleverness. ("The student" in the
+log below means the person at the keyboard; both worked on the same machine.)
 
 ## Working rules
 - Work in phases (0 to 7). At the end of each phase: stop, summarise, show how to
@@ -1017,7 +1019,7 @@ silently swap the CUDA build for the CPU one.
     another passage of the same document.
 
 ## Reminders
-- HANDOFF (2026-12-12, for a new session). Phase 5 DONE (commit d226e23;
+- HANDOFF (updated 2026-12-20, for a new session). Phase 5 DONE (commit d226e23;
   report = docs/evaluation.md, charts in eval/results/charts/, redrawn by
   `uv run python -m app.evaluate report`; after a new RAGAS run, redo the
   hand check in eval/ragas_handcheck.yaml or the report stops).
@@ -1054,20 +1056,22 @@ silently swap the CUDA build for the CPU one.
     measurements were made on it) + one short shot of docker compose.
   - 7.5 DONE: approved, committed and pushed 2026-12-12 (decisions log "Step
     7.5").
-  - NEXT: THE STUDENT RECORDS THE VIDEO (reminder "Recording day" below; tested
-    questions and questions to avoid: decisions log "Step 7.4"). Do not change
-    the app, the prompt or the settings before it is recorded: the demo
-    questions were checked on this version. For the short docker compose shot,
-    build the images again first (they hold the code from before step 7.5):
-    `docker compose --profile gpu up -d --build`, native API stopped.
-  - THEN 7.2, then 7.3, when the student asks. Neither is started.
-  - 7.2: nine one-page files in docs/ (what, why, how, measured numbers,
-    likely jury questions): overview, ingestion + chunking, embeddings +
-    Qdrant, search + reranking, generation + citations, access control +
-    audit, chats + memory, API + web app, deployment (docs/deployment.md
-    exists: add the jury questions).
-  - 7.3: README (what it is, Mermaid architecture, install and run, access
-    control, evaluation table, fine-tuning result, limitations, future work).
+  - VIDEO RECORDED (2026-12-20): a silent demo (no voice-over), on Google
+    Drive, shared "anyone with the link can view"; the link is in README.md
+    ("Demo video").
+  - 7.2 and 7.3 DONE 2026-12-20, committed and pushed in one commit (asked by
+    the student, with the teacher's three README sections: demo video,
+    technologies and frameworks, roles and responsibilities; plus "How the
+    project was built" and full install and run steps).
+    7.2 = docs/overview.md, ingestion.md, embeddings.md, search.md,
+    generation.md, access-control.md, chats.md, api-webapp.md, and "Likely
+    jury questions" added to deployment.md. Each page: what, why, how,
+    measured numbers, jury questions with answers.
+  - Submission zip (2026-12-20, outside the repository, in the parent folder:
+    `Local-LLM-submission.zip`): `git archive` of HEAD (prefix Local-LLM/)
+    + data/raw/; no .env, models, node_modules, .venv, data/*.db or
+    data/processed. Build it again after any later commit.
+  - Phase 7 is complete.
 - Phase 4 approved on 2026-12-04. Extra (c), the cited passage highlighted on
   the page image: step 7.5, approved and done 2026-12-12.
 - Screenshot check of the chat redesign: done on the real stack on 2026-12-04

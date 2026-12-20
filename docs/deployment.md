@@ -176,3 +176,37 @@ Two models are too slow, not one:
 - *The answers are slow with `gpu`*: the GPU memory is full and Windows uses
   the RAM instead (docs/vram-budget.md). Close the other programs that use
   the GPU.
+
+## Likely jury questions
+
+**Does it run without a GPU?** Yes: the `cpu` profile switches the reranker
+off and uses dense search, the best measured mode without a reranker (0 of 53
+answerable questions refused, 98% of the answers cite a relevant passage).
+But a question takes about a minute on an 8-core CPU, because the LLM reads
+its 1,800-token prompt at about 39 tokens per second. Enough to show that
+it runs, not for daily use.
+
+**Why is Ollama not in a container by default?** On the development machine it
+already runs natively with the GPU and the settings all measurements were made
+with; the containers reach it at `host.docker.internal`. The `ollama` profile
+is for a Linux server, and it is not tested.
+
+**Why does the backend publish no port?** The browser only needs nginx, which
+forwards `/api` inside the Docker network. Fewer open ports, one origin, no
+CORS.
+
+**How are the secrets kept out of the images?** `.dockerignore` lets in only
+the code and the lock file; `.env` is read by Compose when the container
+starts (`env_file`), never copied into an image.
+
+**Why Docker Compose and not Kubernetes?** One machine, one GPU, four
+services: Compose describes them in one file. Kubernetes would add a cluster
+to run for nothing measurable here.
+
+**What was not tested?** The `ollama` profile, a real Linux server, and ARM.
+The table above says what was.
+
+**How is a new version deployed?** `docker compose --profile gpu up -d
+--build`: only the code layer is rebuilt (seconds) unless the lock file
+changed. The data (`./data`, mounted), the index and the downloaded models
+(volumes) live outside the images and are kept.
